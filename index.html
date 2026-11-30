@@ -1274,7 +1274,7 @@ button.card:active { transform: scale(.98); }
       const d = dateOf(t.date);
       return `<button class="legend-tx" data-action="edit-tx" data-id="${esc(t.id)}">
         <span class="d num">${d.getDate()} ${MONTHS_GEN[d.getMonth()].slice(0, 3)}</span>
-        <span class="n${t.note ? '' : ' muted'}">${esc(t.note || 'без заметки')}</span>
+        <span class="n${t.note ? '' : ' muted'}">${t.note ? esc(t.note) : '—'}</span>
         <span class="a num exp">−${formatMoney(t.amount)}</span></button>`;
     }).join('');
     return `<div class="legend-list">${rows}${list.length > MAX ? `<div class="legend-more">и ещё ${list.length - MAX} — все в разделе «Операции»</div>` : ''}</div>`;

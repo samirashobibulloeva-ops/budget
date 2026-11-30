@@ -1,5 +1,5 @@
 // Офлайн-кэш приложения. При обновлении файлов на сайте поменяйте VERSION.
-const VERSION = 'budget-v5';
+const VERSION = 'budget-v6';
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-32.png'];
 
