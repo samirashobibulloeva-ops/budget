@@ -691,7 +691,6 @@ button.card:active { transform: scale(.98); }
         <div class="mini"><div class="label">Расходы</div><div class="v num exp" id="sumExpense">0 ₺</div></div>
       </div>
     </div>
-    <div id="debtsHome"></div>
     <div class="card glass">
       <h2>Расходы по категориям</h2>
       <div id="chart"></div>
@@ -749,6 +748,7 @@ button.card:active { transform: scale(.98); }
   </section>
 
   <section class="screen" data-screen="settings" hidden>
+    <div id="debtsHome"></div>
     <div class="card glass">
       <h2>Резервная копия</h2>
       <p class="hint">Данные хранятся только в этом браузере на телефоне. Время от времени сохраняйте копию в файл, чтобы ничего не потерять при очистке памяти.</p>
@@ -966,7 +966,7 @@ button.card:active { transform: scale(.98); }
       const person = String(x.person || '').trim().slice(0, 40);
       if (!person) continue;
       debts.push({
-        id: x.id, dir: x.dir === 'i' ? 'i' : 'me', person, amount: x.amount, date: x.date,
+        id: x.id, dir: x.dir === 'i' ? 'i' : 'me', person, amount: x.amount, date: x.date, hidden: x.hidden === true,
         note: String(x.note || '').trim().slice(0, 200),
         payments: (Array.isArray(x.payments) ? x.payments : [])
           .filter(y => y && validKop(y.amount) && isValidDate(y.date))
@@ -1089,7 +1089,7 @@ button.card:active { transform: scale(.98); }
 
   // Период просмотра: тип + опорная дата. ui.month — месяц опорной даты (нужен лимитам)
   const ui = {
-    screen: 'home', catTab: 'expense', debtTab: 'me', period: 'month', anchor: todayISO(), query: '', openCat: null,
+    screen: 'home', catTab: 'expense', debtTab: 'me', showHidDebts: false, period: 'month', anchor: todayISO(), query: '', openCat: null,
     get month() { return this.anchor.slice(0, 7); }
   };
   try { const p = localStorage.getItem(STORAGE_KEY + '-period'); if (['day', 'week', 'month', 'year'].includes(p)) ui.period = p; } catch (e) { /* ignore */ }
@@ -1203,11 +1203,10 @@ button.card:active { transform: scale(.98); }
     $('#monthLabel').textContent = isSettings ? SCREEN_NAMES[ui.screen] : periodLabel();
     const pname = PERIODS.find(x => x.id === viewPeriod()).name.toLowerCase();
     $('#screenLabel').textContent = isSettings ? '' : `${SCREEN_NAMES[ui.screen]} · ${pname}`;
-    $('#gearBtn').classList.toggle('on', ui.screen === 'settings');
+    $('#gearBtn').classList.toggle('on', ui.screen === 'settings' || ui.screen === 'debts');
   }
 
   function renderHome() {
-    renderDebtsHome();
     const txs = periodTx();
     $('#balLabel').textContent = `Остаток за ${PERIOD_GEN[ui.period]}`;
     let inc = 0, exp = 0;
@@ -1437,6 +1436,7 @@ button.card:active { transform: scale(.98); }
   }
 
   function renderSettings() {
+    renderDebtsHome();
     $('#stOps').textContent = String(data.transactions.length);
     $('#stCats').textContent = String(data.categories.length);
     const st = $('#stStorage');
@@ -1743,7 +1743,7 @@ button.card:active { transform: scale(.98); }
   const left = d => Math.max(d.amount - paid(d), 0);
   const debtTotals = () => {
     let me = 0, i = 0;
-    for (const d of data.debts) d.dir === 'me' ? me += left(d) : i += left(d);
+    for (const d of data.debts) if (!d.hidden) d.dir === 'me' ? me += left(d) : i += left(d);
     return { me, i };
   };
   function renderDebtsHome() {
@@ -1765,7 +1765,7 @@ button.card:active { transform: scale(.98); }
       ? `Возвращено полностью · ${formatMoney(d.amount)}`
       : `${p ? `Вернули ${formatMoney(p)} из ${formatMoney(d.amount)}` : `Всего ${formatMoney(d.amount)}`} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`;
     return `<button class="debt${closed ? ' closed' : ''}" data-action="open-debt" data-id="${esc(d.id)}">
-      <div class="debt-top"><span class="debt-name">${esc(d.person)}</span><span class="debt-left num ${d.dir === 'me' ? 'inc' : 'exp'}">${closed ? formatMoney(d.amount) : 'осталось ' + formatMoney(l)}</span></div>
+      <div class="debt-top"><span class="debt-name">${esc(d.person)}${d.hidden ? '<span class="hid-badge">скрыт</span>' : ''}</span><span class="debt-left num ${d.dir === 'me' ? 'inc' : 'exp'}">${closed ? formatMoney(d.amount) : 'осталось ' + formatMoney(l)}</span></div>
       <div class="debt-sub num">${sub}${d.note ? ' · ' + esc(d.note) : ''}</div>
       <div class="bar"><i style="width:${pct}%"></i></div>
     </button>`;
@@ -1777,11 +1777,14 @@ button.card:active { transform: scale(.98); }
     $('#debtTabs').innerHTML = [['me', 'Мне должны'], ['i', 'Я должна']].map(([k, n]) =>
       `<button class="${ui.debtTab === k ? 'on' : ''}" data-action="debt-tab" data-type="${k}">${n}</button>`).join('');
     const list = data.debts.filter(d => d.dir === ui.debtTab).sort((a, b) => b.date.localeCompare(a.date));
-    const open = list.filter(d => left(d) > 0), closed = list.filter(d => left(d) === 0);
+    const open = list.filter(d => left(d) > 0 && !d.hidden), closed = list.filter(d => left(d) === 0 && !d.hidden);
+    const hid = list.filter(d => d.hidden);
     $('#debtList').innerHTML = open.length ? open.map(debtRow).join('')
       : `<div class="empty">${ui.debtTab === 'me' ? 'Сейчас вам никто не должен' : 'Сейчас вы никому не должны'}</div>`;
-    $('#debtClosed').innerHTML = closed.length
-      ? `<h2 class="sec">Закрытые</h2><div class="card glass">${closed.map(debtRow).join('')}</div>` : '';
+    $('#debtClosed').innerHTML = (closed.length
+      ? `<h2 class="sec">Закрытые</h2><div class="card glass">${closed.map(debtRow).join('')}</div>` : '')
+      + (hid.length ? `<button class="btn btn-ghost" data-action="toggle-hid-debts" style="margin-top:14px">${ui.showHidDebts ? 'Свернуть скрытые' : `Скрытые долги (${hid.length})`}</button>
+        ${ui.showHidDebts ? `<p class="hint" style="margin:10px 6px 8px">Скрытые долги не входят в итоговые суммы.</p><div class="card glass">${hid.map(debtRow).join('')}</div>` : ''}` : '');
   }
   // Окно: новый долг / изменить долг
   function openDebtForm(id) {
@@ -1874,6 +1877,8 @@ button.card:active { transform: scale(.98); }
           <button data-action="del-pay" data-id="${esc(y.id)}">удалить</button></span></div>`;
       }).join('')}</div>` : ''}
       <button class="btn btn-ghost" data-action="edit-debt" style="margin-top:12px">Изменить долг</button>
+      <button class="btn btn-ghost" data-action="hide-debt">${d.hidden ? 'Показать долг' : 'Скрыть долг'}</button>
+      <p class="field-note" style="text-align:center">${d.hidden ? 'Долг скрыт и не входит в итоги.' : 'Скрытый долг не виден в списке и не входит в итоги, но не удаляется.'}</p>
     </div>`);
   }
   function addPayment(amount) {
@@ -2072,6 +2077,15 @@ button.card:active { transform: scale(.98); }
         if (!d || !confirm('Удалить этот возврат?')) break;
         d.payments = d.payments.filter(y => y.id !== id);
         save(); openDebt(d.id); render();
+        break;
+      }
+      case 'toggle-hid-debts': ui.showHidDebts = !ui.showHidDebts; renderDebts(); break;
+      case 'hide-debt': {
+        const d = debtForm && data.debts.find(x => x.id === debtForm.id);
+        if (!d) break;
+        d.hidden = !d.hidden;
+        save(); closeSheet(); render();
+        toast(d.hidden ? `Долг «${d.person}» скрыт` : `Долг «${d.person}» снова виден`);
         break;
       }
       case 'delete-debt': {
