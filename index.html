@@ -603,6 +603,8 @@ button.card:active { transform: scale(.98); }
 .tx-form .row2 { display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; }
 .tx-form .row2 .input { font-size: 16px; padding: 0 10px; }
 .tx-form .btn { min-height: 48px; }
+/* Заметка: многострочная, растёт по высоте — текст виден целиком */
+textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font-size: 16px; line-height: 1.35; resize: none; overflow: hidden; }
 .input.invalid { border-color: var(--expense); }
 .err { margin: 6px 0 0 4px; font-size: 13px; color: var(--expense); }
 .err:empty { display: none; }
@@ -1047,8 +1049,6 @@ button.card:active { transform: scale(.98); }
     { id: 'mig-2026-11-30-categories', run(d) {
       const has = id => d.categories.some(c => c.id === id);
       const addCat = c => { if (!has(c.id)) d.categories.push(c); };
-      addCat({ id: 'nt-cloth', type: 'expense', name: 'Одежда', icon: '👕', color: '#7b6cd9', hidden: false });
-      addCat({ id: 'nt-uni', type: 'expense', name: 'Уник', icon: '🎓', color: '#4a90a4', hidden: false });
       // 1) Гигиена → Косметика
       if (has('mf-0006') && has('mf-0009')) {
         for (const t of d.transactions) if (t.categoryId === 'mf-0006') t.categoryId = 'mf-0009';
@@ -1062,6 +1062,8 @@ button.card:active { transform: scale(.98); }
       };
       const uni = /(тетрад|ручка|ластик|распечат|учеб|для проекта)/;
       if (has('mf-000b')) {
+        addCat({ id: 'nt-cloth', type: 'expense', name: 'Одежда', icon: '👕', color: '#7b6cd9', hidden: false });
+        addCat({ id: 'nt-uni', type: 'expense', name: 'Уник', icon: '🎓', color: '#4a90a4', hidden: false });
         for (const t of d.transactions) {
           if (t.categoryId !== 'mf-000b') continue;
           const n = (t.note || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -1437,7 +1439,7 @@ button.card:active { transform: scale(.98); }
     }).join('');
   }
 
-  const APP_VERSION = '30.11.2026 · 3';
+  const APP_VERSION = '30.11.2026 · 4';
   function renderSettings() {
     $('#stVersion').textContent = APP_VERSION;
     renderDebtsHome();
@@ -1460,10 +1462,12 @@ button.card:active { transform: scale(.98); }
 
   /* ===== Нижнее окно ===== */
   let closeTimer = null;
+  function fitNotes() { $$('#sheetBody textarea.note').forEach(el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }); }
   function openSheet(html) {
     clearTimeout(closeTimer);
     const sheet = $('#sheet'), bd = $('#backdrop');
     $('#sheetBody').innerHTML = html;
+    requestAnimationFrame(fitNotes);
     sheet.hidden = false;
     bd.hidden = false;
     sheet.scrollTop = 0;
@@ -1521,16 +1525,14 @@ button.card:active { transform: scale(.98); }
         <div class="chips" id="fCats"></div>
         <div class="err" id="eCat"></div>
       </div>
-      <div class="row2">
-        <div class="field">
-          <label for="fDate">Дата</label>
-          <input class="input" id="fDate" type="date" min="2000-01-01" max="2100-12-31" value="${t ? t.date : defaultDate()}">
-          <div class="err" id="eDate"></div>
-        </div>
-        <div class="field">
-          <label for="fNote">Заметка</label>
-          <input class="input" id="fNote" type="text" maxlength="200" enterkeyhint="done" placeholder="Необязательно" value="${esc(t ? t.note : '')}">
-        </div>
+      <div class="field">
+        <label for="fDate">Дата</label>
+        <input class="input" id="fDate" type="date" min="2000-01-01" max="2100-12-31" value="${t ? t.date : defaultDate()}">
+        <div class="err" id="eDate"></div>
+      </div>
+      <div class="field">
+        <label for="fNote">Заметка</label>
+        <textarea class="input note" id="fNote" rows="1" maxlength="200" enterkeyhint="done" placeholder="Необязательно">${esc(t ? t.note : '')}</textarea>
       </div>
       <button class="btn btn-primary" data-action="save-tx">Сохранить</button>
       ${t ? '<button class="btn btn-danger" data-action="delete-tx">Удалить операцию</button>' : ''}
@@ -1813,10 +1815,10 @@ button.card:active { transform: scale(.98); }
           <input class="input" id="fDebtDate" type="date" min="2000-01-01" max="2100-12-31" value="${d ? d.date : todayISO()}">
           <div class="err" id="eDebtDate"></div>
         </div>
-        <div class="field">
-          <label for="fDebtNote">Заметка</label>
-          <input class="input" id="fDebtNote" type="text" maxlength="200" enterkeyhint="done" placeholder="За что" value="${esc(d ? d.note : '')}">
-        </div>
+      </div>
+      <div class="field">
+        <label for="fDebtNote">Заметка</label>
+        <textarea class="input note" id="fDebtNote" rows="1" maxlength="200" enterkeyhint="done" placeholder="За что">${esc(d ? d.note : '')}</textarea>
       </div>
       <button class="btn btn-primary" data-action="save-debt">Сохранить</button>
       ${d ? '<button class="btn btn-danger" data-action="delete-debt">Удалить долг</button>' : ''}
@@ -2109,7 +2111,7 @@ button.card:active { transform: scale(.98); }
 
   // Enter в форме = сохранить
   $('#sheet').addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+    if (e.key !== 'Enter' || (e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA')) return;
     e.preventDefault();
     if (txForm) saveTx();
     else if (catForm) saveCat();
@@ -2117,6 +2119,8 @@ button.card:active { transform: scale(.98); }
     else if (debtForm && debtForm.mode === 'edit') saveDebt();
     else if (debtForm && debtForm.mode === 'pay' && $('#fPayAmount')) addPayment(parseMoney($('#fPayAmount').value));
   });
+
+  $('#sheet').addEventListener('input', e => { if (e.target.matches('textarea.note')) fitNotes(); });
 
   let searchTimer = null;
   $('#q').addEventListener('input', e => {
