@@ -763,6 +763,8 @@ button.card:active { transform: scale(.98); }
       <div class="kv"><span>Операций</span><b class="num" id="stOps">0</b></div>
       <div class="kv"><span>Категорий</span><b class="num" id="stCats">0</b></div>
       <div class="kv"><span>Хранилище</span><b id="stStorage">—</b></div>
+      <div class="kv"><span>Версия приложения</span><b class="num" id="stVersion">—</b></div>
+      <button class="btn btn-ghost" data-action="check-update" style="margin-top:10px">Проверить обновление</button>
     </div>
   </section>
 </main>
@@ -1435,7 +1437,9 @@ button.card:active { transform: scale(.98); }
     }).join('');
   }
 
+  const APP_VERSION = '30.11.2026 · 3';
   function renderSettings() {
+    $('#stVersion').textContent = APP_VERSION;
     renderDebtsHome();
     $('#stOps').textContent = String(data.transactions.length);
     $('#stCats').textContent = String(data.categories.length);
@@ -2095,6 +2099,10 @@ button.card:active { transform: scale(.98); }
         save(); closeSheet(); render(); toast('Долг удалён');
         break;
       }
+      case 'check-update':
+        toast('Проверяю обновление…');
+        Promise.resolve(swReg ? swReg.update() : null).catch(() => {}).finally(() => setTimeout(() => location.reload(), 1200));
+        break;
       case 'export': exportData(); break;
     }
   });
@@ -2126,9 +2134,23 @@ button.card:active { transform: scale(.98); }
   // Если вкладка долго была в фоне и сменился день — обновить подписи «Сегодня/Вчера»
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
-  // Офлайн-режим и установка на экран «Домой» (работает только на сайте по https)
+  // Офлайн-режим и обновления (работает только на сайте по https)
+  let swReg = null;
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* без офлайна приложение всё равно работает */ });
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then(r => { swReg = r; r.update().catch(() => {}); })
+      .catch(() => { /* без офлайна приложение всё равно работает */ });
+    // при возврате в приложение — проверить, нет ли новой версии
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && swReg) swReg.update().catch(() => {}); });
+    // новая версия установилась — перезагрузиться (если не открыто окно с формой)
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      if (!$('#sheet').hidden) { toast('Есть обновление — оно появится при следующем открытии'); return; }
+      reloading = true;
+      location.reload();
+    });
   }
 
   if (!storageOk) toast('Хранилище недоступно: данные не сохранятся после закрытия');

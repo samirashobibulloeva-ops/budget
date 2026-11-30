@@ -1,10 +1,13 @@
 // Офлайн-кэш приложения. При обновлении файлов на сайте поменяйте VERSION.
-const VERSION = 'budget-v7';
+const VERSION = 'budget-v8';
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-32.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' — берём свежие файлы с сайта, а не из кэша браузера
+  e.waitUntil(caches.open(VERSION)
+    .then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -17,8 +20,8 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   if (req.mode === 'navigate') {
-    // Страница: сначала сеть (чтобы подтягивались обновления), без сети — из кэша
-    e.respondWith(fetch(req)
+    // Страница: всегда свежая с сайта (мимо кэша браузера), без сети — из офлайн-кэша
+    e.respondWith(fetch(req.url, { cache: 'no-store', credentials: 'same-origin' })
       .then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./index.html', copy)); return res; })
       .catch(() => caches.match('./index.html')));
     return;
