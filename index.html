@@ -109,7 +109,7 @@
 
 /* ===== База ===== */
 *, *::before, *::after { box-sizing: border-box; }
-html { background: var(--bg-c); }
+html { min-height: 100%; background: var(--bg-c); }
 body {
   margin: 0;
   min-height: 100vh;
@@ -131,7 +131,11 @@ button:focus { outline: none; }
 /* Фон: градиент + размытые пятна (одна статичная подложка, без filter) */
 .bg {
   position: fixed;
-  inset: 0;
+  /* с запасом за края: iOS при первом запуске приложения иногда считает экран короче */
+  top: -120px;
+  right: 0;
+  bottom: -120px;
+  left: 0;
   z-index: -1;
   background:
     radial-gradient(circle 42vmax at 8% 6%, var(--blob-1), transparent 62%),
@@ -262,6 +266,21 @@ main {
   font-size: 15px;
 }
 .legend-row:first-child { border-top: 0; }
+button.legend-row { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; background: none; text-align: left; font: inherit; color: inherit; font-size: 15px; padding: 0; grid-template-columns: 12px 1fr auto auto 14px; }
+button.legend-row:first-child { border-top: 0; }
+.legend-row .chev2 { width: 14px; height: 14px; color: var(--text-3); transition: transform .2s var(--ease); }
+.legend-row.open .chev2 { transform: rotate(90deg); }
+.legend-list { margin: 0 0 8px 22px; padding: 2px 10px; border-radius: 12px; background: var(--field); }
+.legend-tx { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; font-size: 14px; }
+.legend-tx:first-child { border-top: 0; }
+.legend-tx .d { flex: none; width: 52px; font-size: 12px; color: var(--text-2); }
+.legend-tx .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend-tx .a { flex: none; font-weight: 600; }
+.legend-tx .n.muted { color: var(--text-3); }
+.cat-hidden .item-title { white-space: normal; }
+.legend-more { padding: 8px 0; font-size: 13px; color: var(--text-2); text-align: center; }
+.cat-hidden .item-title, .cat-hidden .ic { opacity: .55; }
+.hid-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: var(--track); font-size: 11px; font-weight: 600; color: var(--text-2); vertical-align: 2px; }
 .dot { width: 12px; height: 12px; border-radius: 50%; }
 .legend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legend-pct { color: var(--text-2); font-size: 13px; }
@@ -552,12 +571,24 @@ button.card:active { transform: scale(.98); }
 .input::placeholder { color: var(--text-3); }
 .input:focus { outline: none; border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
 .input.amount { min-height: 64px; font-size: 30px; font-weight: 700; }
+/* Окно «Новая операция»: компактнее, чтобы помещалось на экран без прокрутки */
+.tx-form .sheet-head { margin-bottom: 8px; }
+.tx-form .seg { margin-bottom: 10px; }
+.tx-form .seg button { min-height: 40px; }
+.tx-form .field { margin-bottom: 10px; }
+.tx-form .field > label, .tx-form .field > .lbl { margin-bottom: 4px; }
+.tx-form .input { min-height: 44px; }
+.tx-form .input[type="date"] { line-height: 42px; }
+.tx-form .input.amount { min-height: 52px; font-size: 26px; }
+.tx-form .row2 { display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; }
+.tx-form .row2 .input { font-size: 16px; padding: 0 10px; }
+.tx-form .btn { min-height: 48px; }
 .input.invalid { border-color: var(--expense); }
 .err { margin: 6px 0 0 4px; font-size: 13px; color: var(--expense); }
 .err:empty { display: none; }
 .field-note { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-3); }
 
-.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+.chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .chip {
   min-height: 44px;
   padding: 6px 10px;
@@ -567,12 +598,14 @@ button.card:active { transform: scale(.98); }
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 15px;
+  font-size: 13px;
+  line-height: 1.15;
   text-align: left;
   transition: background .15s, border-color .15s, transform .12s var(--ease);
 }
-.chip:active { transform: scale(.96); }
-.chip span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { min-height: 42px; padding: 5px 7px; gap: 5px; }
+.chip span:first-child { flex: none; font-size: 15px; }
+.chip span:last-child { overflow-wrap: anywhere; hyphens: auto; }
 .chip.on { border-color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
 
 .swatches { display: flex; flex-wrap: wrap; gap: 2px; }
@@ -846,7 +879,8 @@ button.card:active { transform: scale(.98); }
         type,
         name,
         icon: Array.from(String(c.icon || '')).slice(0, 4).join(''),
-        color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#a59fb3'
+        color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#a59fb3',
+        hidden: c.hidden === true
       });
       if (type === 'expense' && validKop(c.limit)) legacyLimits[c.id] = c.limit;
     }
@@ -957,9 +991,56 @@ button.card:active { transform: scale(.98); }
     }
     if (changed) save();
   })();
+  // Разовые правки данных. Каждая выполняется один раз (её id запоминается в data.imports).
+  const MIGRATIONS = [
+    { id: 'mig-2026-11-30-categories', run(d) {
+      const has = id => d.categories.some(c => c.id === id);
+      const addCat = c => { if (!has(c.id)) d.categories.push(c); };
+      addCat({ id: 'nt-cloth', type: 'expense', name: 'Одежда', icon: '👕', color: '#7b6cd9', hidden: false });
+      addCat({ id: 'nt-uni', type: 'expense', name: 'Уник', icon: '🎓', color: '#4a90a4', hidden: false });
+      // 1) Гигиена → Косметика
+      if (has('mf-0006') && has('mf-0009')) {
+        for (const t of d.transactions) if (t.categoryId === 'mf-0006') t.categoryId = 'mf-0009';
+        d.categories = d.categories.filter(c => c.id !== 'mf-0006');
+      }
+      // 2) «Одежда и Уник» → Одежда / Уник / другие категории по заметке
+      const exact = {
+        'новый чехол и стекло': 'mf-000e', 'кошелек': 'mf-000e', 'şef bonesi': 'mf-000e',
+        'страховка': 'mf-0012', 'налог на карточку': 'mf-0012', 'починить обувь': 'mf-0012',
+        'кондиционер для белья': 'mf-0001', 'распечатать фотографии': 'mf-000d'
+      };
+      const uni = /(тетрад|ручка|ластик|распечат|учеб|для проекта)/;
+      if (has('mf-000b')) {
+        for (const t of d.transactions) {
+          if (t.categoryId !== 'mf-000b') continue;
+          const n = (t.note || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const target = exact[n] || (uni.test(n) ? 'nt-uni' : 'nt-cloth');
+          t.categoryId = has(target) ? target : 'nt-cloth';
+        }
+        for (const b of Object.values(d.budgets)) {
+          if (b.cats['mf-000b']) { b.cats['nt-cloth'] = (b.cats['nt-cloth'] || 0) + b.cats['mf-000b']; delete b.cats['mf-000b']; }
+        }
+        d.categories = d.categories.filter(c => c.id !== 'mf-000b');
+      }
+      // 3) скрыть давно неиспользуемые
+      for (const c of d.categories) if (['nt-unexp', 'nt-save', 'mf-0003', 'mf-0010', 'mf-0011'].includes(c.id)) c.hidden = true;
+    } }
+  ];
+  function runMigrations() {
+    let changed = false;
+    for (const m of MIGRATIONS) {
+      if (data.imports.includes(m.id)) continue;
+      try { m.run(data); } catch (e) { continue; }
+      data.imports.push(m.id);
+      changed = true;
+    }
+    if (changed) save();
+  }
+  runMigrations();
+
   // Период просмотра: тип + опорная дата. ui.month — месяц опорной даты (нужен лимитам)
   const ui = {
-    screen: 'home', catTab: 'expense', period: 'month', anchor: todayISO(), query: '',
+    screen: 'home', catTab: 'expense', period: 'month', anchor: todayISO(), query: '', openCat: null,
     get month() { return this.anchor.slice(0, 7); }
   };
   try { const p = localStorage.getItem(STORAGE_KEY + '-period'); if (['day', 'week', 'month', 'year'].includes(p)) ui.period = p; } catch (e) { /* ignore */ }
@@ -1102,12 +1183,14 @@ button.card:active { transform: scale(.98); }
          </div>
          <div>${items.map(it => {
            const p = it.value / exp * 100;
-           return `<div class="legend-row">
+           const open = ui.openCat === it.id;
+           return `<button class="legend-row${open ? ' open' : ''}" data-action="toggle-cat" data-id="${esc(it.id)}" aria-expanded="${open}">
              <span class="dot" style="background:${it.color}"></span>
              <span class="legend-name">${esc(it.icon ? it.icon + ' ' : '')}${esc(it.name)}</span>
              <span class="legend-pct num">${p < 1 ? '&lt;1' : Math.round(p)}%</span>
              <span class="legend-sum num">${formatMoney(it.value)}</span>
-           </div>`;
+             <svg class="chev2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
+           </button>${open ? catTxList(txs, it.id) : ''}`;
          }).join('')}</div>`
       : `<div class="empty">За этот период расходов пока нет</div>`;
 
@@ -1128,6 +1211,21 @@ button.card:active { transform: scale(.98); }
     }
     $('#limits').innerHTML = lim || `<div class="empty">Лимитов пока нет</div>
       <button class="btn btn-ghost" data-action="nav" data-screen="limits">Задать лимиты</button>`;
+  }
+
+  // Список трат категории за период (раскрывается на Главной)
+  function catTxList(txs, catId) {
+    const list = txs.filter(t => t.type === 'expense' && t.categoryId === catId)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+    const MAX = 60;
+    const rows = list.slice(0, MAX).map(t => {
+      const d = dateOf(t.date);
+      return `<button class="legend-tx" data-action="edit-tx" data-id="${esc(t.id)}">
+        <span class="d num">${d.getDate()} ${MONTHS_GEN[d.getMonth()].slice(0, 3)}</span>
+        <span class="n${t.note ? '' : ' muted'}">${esc(t.note || 'без заметки')}</span>
+        <span class="a num exp">−${formatMoney(t.amount)}</span></button>`;
+    }).join('');
+    return `<div class="legend-list">${rows}${list.length > MAX ? `<div class="legend-more">и ещё ${list.length - MAX} — все в разделе «Операции»</div>` : ''}</div>`;
   }
 
   function donutSVG(items, total) {
@@ -1233,7 +1331,7 @@ button.card:active { transform: scale(.98); }
 
     const exps = data.categories.filter(c => c.type === 'expense');
     const withLimit = exps.filter(c => b.cats[c.id]);
-    const without = exps.filter(c => !b.cats[c.id]);
+    const without = exps.filter(c => !b.cats[c.id] && !c.hidden);
     $('#catLimits').innerHTML = withLimit.length
       ? withLimit.map(c => limitRow({
           icon: catIcon(c) + ' ',
@@ -1264,8 +1362,9 @@ button.card:active { transform: scale(.98); }
     for (const t of periodTx()) sums.set(t.categoryId, (sums.get(t.categoryId) || 0) + t.amount);
 
     const budget = effBudget(ui.month);
-    const cats = data.categories.filter(c => c.type === ui.catTab);
-    $('#catList').innerHTML = cats.map(c => {
+    const all = data.categories.filter(c => c.type === ui.catTab);
+    const cats = [...all.filter(c => !c.hidden), ...all.filter(c => c.hidden)];
+    $('#catList').innerHTML = cats.map((c, i) => {
       const s = sums.get(c.id) || 0;
       let sub;
       if (c.type === 'income') sub = `Получено ${formatMoney(s)}`;
@@ -1273,10 +1372,11 @@ button.card:active { transform: scale(.98); }
       if (c.type === 'expense' && lim) sub = `${formatMoney(s)} из ${formatMoney(lim)}`;
       else if (c.type === 'expense') sub = `Потрачено ${formatMoney(s)}` + (ui.period === 'month' ? ' · без лимита' : '');
       const over = c.type === 'expense' && lim && s > lim;
-      return `<button class="item" data-action="edit-cat" data-id="${esc(c.id)}">
+      const firstHidden = c.hidden && (i === 0 || !cats[i - 1].hidden);
+      return `${firstHidden ? '<div class="day-head"><span>Скрытые — не видны при добавлении операции</span></div>' : ''}<button class="item${c.hidden ? ' cat-hidden' : ''}" data-action="edit-cat" data-id="${esc(c.id)}">
         <span class="ic" style="background:${c.color}2e;color:${c.color}">${catIcon(c)}</span>
         <span class="item-main">
-          <span class="item-title">${esc(c.name)}</span>
+          <span class="item-title">${esc(c.name)}${c.hidden ? '<span class="hid-badge">скрыта</span>' : ''}</span>
           <span class="item-sub num${over ? ' exp' : ''}">${sub}</span>
         </span>
         <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
@@ -1351,7 +1451,7 @@ button.card:active { transform: scale(.98); }
     const t = id ? data.transactions.find(x => x.id === id) : null;
     if (id && !t) return;
     txForm = { id: t ? t.id : null, type: t ? t.type : lastType, categoryId: t ? t.categoryId : null };
-    openSheet(`
+    openSheet(`<div class="tx-form">
       <div class="sheet-head"><h3>${t ? 'Редактировать' : 'Новая операция'}</h3>${closeBtn}</div>
       <div class="seg" id="fType"></div>
       <div class="field">
@@ -1364,18 +1464,20 @@ button.card:active { transform: scale(.98); }
         <div class="chips" id="fCats"></div>
         <div class="err" id="eCat"></div>
       </div>
-      <div class="field">
-        <label for="fDate">Дата</label>
-        <input class="input" id="fDate" type="date" min="2000-01-01" max="2100-12-31" value="${t ? t.date : defaultDate()}">
-        <div class="err" id="eDate"></div>
-      </div>
-      <div class="field">
-        <label for="fNote">Заметка</label>
-        <input class="input" id="fNote" type="text" maxlength="200" enterkeyhint="done" placeholder="Необязательно" value="${esc(t ? t.note : '')}">
+      <div class="row2">
+        <div class="field">
+          <label for="fDate">Дата</label>
+          <input class="input" id="fDate" type="date" min="2000-01-01" max="2100-12-31" value="${t ? t.date : defaultDate()}">
+          <div class="err" id="eDate"></div>
+        </div>
+        <div class="field">
+          <label for="fNote">Заметка</label>
+          <input class="input" id="fNote" type="text" maxlength="200" enterkeyhint="done" placeholder="Необязательно" value="${esc(t ? t.note : '')}">
+        </div>
       </div>
       <button class="btn btn-primary" data-action="save-tx">Сохранить</button>
       ${t ? '<button class="btn btn-danger" data-action="delete-tx">Удалить операцию</button>' : ''}
-    `);
+    </div>`);
     renderTxType();
     renderTxCats();
   }
@@ -1386,7 +1488,8 @@ button.card:active { transform: scale(.98); }
     ).join('');
   }
   function renderTxCats() {
-    $('#fCats').innerHTML = data.categories.filter(c => c.type === txForm.type).map(c =>
+    // скрытые категории не показываем, кроме той, что уже стоит у редактируемой операции
+    $('#fCats').innerHTML = data.categories.filter(c => c.type === txForm.type && (!c.hidden || c.id === txForm.categoryId)).map(c =>
       `<button class="chip${c.id === txForm.categoryId ? ' on' : ''}" data-action="pick-cat" data-id="${esc(c.id)}">
         <span>${catIcon(c)}</span><span>${esc(c.name)}</span></button>`
     ).join('');
@@ -1465,6 +1568,8 @@ button.card:active { transform: scale(.98); }
       </div>
       ${type === 'expense' ? '<p class="field-note" style="margin:-4px 4px 14px">Лимит на месяц задаётся в разделе «Лимиты».</p>' : ''}
       <button class="btn btn-primary" data-action="save-cat">Сохранить</button>
+      ${c ? `<button class="btn btn-ghost" data-action="toggle-hidden">${c.hidden ? 'Показать категорию' : 'Скрыть категорию'}</button>
+      <p class="field-note" style="text-align:center">${c.hidden ? 'Сейчас категория скрыта: её нет в окне добавления операции.' : 'Скрытая категория не видна при добавлении операции, но старые траты в ней остаются.'}</p>` : ''}
       ${c && !isSystemCat(c.id) ? '<button class="btn btn-danger" data-action="delete-cat">Удалить категорию</button>' : ''}
     `);
     renderSwatches();
@@ -1493,7 +1598,7 @@ button.card:active { transform: scale(.98); }
       if (!c) { closeSheet(); return; }
       Object.assign(c, { name, icon, color: catForm.color });
     } else {
-      data.categories.push({ id: uid(), type: catForm.type, name, icon, color: catForm.color });
+      data.categories.push({ id: uid(), type: catForm.type, name, icon, color: catForm.color, hidden: false });
     }
     save();
     closeSheet();
@@ -1676,6 +1781,7 @@ button.card:active { transform: scale(.98); }
     if (!next) { toast('В файле нет данных приложения'); return; }
     if (!confirm(`Заменить текущие данные данными из файла?\nОпераций в файле: ${next.transactions.length}, категорий: ${next.categories.length}.`)) return;
     data = next;
+    runMigrations();
     save();
     render();
     toast('Данные импортированы');
@@ -1737,6 +1843,15 @@ button.card:active { transform: scale(.98); }
       case 'save-limit': saveLimit(); break;
       case 'remove-limit': removeLimit(); break;
 
+      case 'toggle-cat': ui.openCat = ui.openCat === id ? null : id; renderHome(); break;
+      case 'toggle-hidden': {
+        const c = catForm && catById(catForm.id);
+        if (!c) break;
+        c.hidden = !c.hidden;
+        save(); closeSheet(); render();
+        toast(c.hidden ? `«${c.name}» скрыта` : `«${c.name}» снова видна`);
+        break;
+      }
       case 'export': exportData(); break;
     }
   });
