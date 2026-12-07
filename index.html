@@ -534,6 +534,14 @@ button.card:active { transform: scale(.98); }
 .cal-day.p-paid small { color: var(--income); }
 .cal-day.p-late small { color: var(--expense); }
 .cal-day.p-due small { color: var(--warn); }
+.switch-row { display: flex; align-items: center; gap: 14px; min-height: 48px; cursor: pointer; }
+.switch-row > span { flex: 1; min-width: 0; }
+.switch-row b { display: block; font-size: 17px; font-weight: 650; }
+.switch-row small { display: block; margin-top: 3px; font-size: 13px; color: var(--text-3); line-height: 1.35; }
+.switch { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 52px; height: 32px; border-radius: 99px; background: var(--track); transition: background .2s; margin: 0; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s var(--ease); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(20px); }
 .check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; }
 .check-row input { width: 22px; height: 22px; accent-color: var(--accent); }
 .mode-seg button { font-size: 16px; }
@@ -743,7 +751,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     <div class="card glass summary">
       <div class="label" id="balLabel">Остаток за месяц</div>
       <div class="big num" id="sumBalance">0 ₺</div>
-      <div class="row">
+      <div class="row" id="sumRow">
         <div class="mini"><div class="label">Доходы</div><div class="v num inc" id="sumIncome">0 ₺</div></div>
         <div class="mini"><div class="label">Расходы</div><div class="v num exp" id="sumExpense">0 ₺</div></div>
       </div>
@@ -830,6 +838,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         Импорт из JSON
         <input type="file" id="importFile" class="visually-hidden" accept="application/json,.json">
       </label>
+    </div>
+    <div class="card glass">
+      <label class="switch-row"><span><b>Учитывать доходы</b><small>Если выключить — указывать доход не нужно, приложение считает только расходы</small></span>
+        <input type="checkbox" id="incomeSwitch" class="switch"></label>
     </div>
     <div class="card glass">
       <h2>Иконка приложения</h2>
@@ -978,7 +990,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   let storageOk = true;
 
   function defaultData() {
-    return { version: SCHEMA_VERSION, categories: DEFAULT_CATEGORIES.map(c => ({ ...c })), transactions: [], budgets: {}, imports: [], debts: [], plans: [], cards: [] };
+    return { version: SCHEMA_VERSION, categories: DEFAULT_CATEGORIES.map(c => ({ ...c })), transactions: [], budgets: {}, imports: [], debts: [], plans: [], cards: [], settings: { income: true } };
   }
 
   // Приводит любые входные данные (из localStorage или импорта) к валидной схеме
@@ -1094,7 +1106,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
           .map(y => ({ id: String(y.id || uid()), type: y.type, date: y.date, delta: Math.round(Number(y.delta)), txId: typeof y.txId === 'string' ? y.txId : null, note: String(y.note || '').slice(0, 100) }))
       });
     }
-    return { version: SCHEMA_VERSION, categories, transactions, budgets, imports, debts, plans, cards };
+    const settings = { income: !(raw.settings && raw.settings.income === false) };
+    return { version: SCHEMA_VERSION, categories, transactions, budgets, imports, debts, plans, cards, settings };
   }
 
   function load() {
@@ -1266,7 +1279,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   const catById = id => data.categories.find(c => c.id === id) || null;
   const catIcon = c => esc(c.icon || c.name.charAt(0).toUpperCase());
   const monthTx = () => data.transactions.filter(t => t.date.slice(0, 7) === ui.month);
-  const periodTx = () => { const [a, b] = periodRange(); return data.transactions.filter(t => t.date >= a && t.date <= b); };
+  const useIncome = () => !data.settings || data.settings.income !== false;
+  const periodTx = () => { const [a, b] = periodRange(); const inc = useIncome(); return data.transactions.filter(t => t.date >= a && t.date <= b && (inc || t.type !== 'income')); };
 
   /* ===== Лимиты =====
      У месяца свой снимок лимитов. Месяц без снимка берёт ближайший прошлый,
@@ -1334,17 +1348,19 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   function renderHome() {
     renderPlanAlert();
     const txs = periodTx();
-    $('#balLabel').textContent = `Остаток за ${PERIOD_GEN[ui.period]}`;
+    const withInc = useIncome();
+    $('#balLabel').textContent = withInc ? `Остаток за ${PERIOD_GEN[ui.period]}` : `Потрачено за ${PERIOD_GEN[ui.period]}`;
+    $('#sumRow').hidden = !withInc;
     let inc = 0, exp = 0;
     const spent = new Map();
     for (const t of txs) {
       if (t.type === 'income') inc += t.amount;
       else { exp += t.amount; spent.set(t.categoryId, (spent.get(t.categoryId) || 0) + t.amount); }
     }
-    const bal = inc - exp;
+    const bal = withInc ? inc - exp : exp;
     const balEl = $('#sumBalance');
     balEl.textContent = formatMoney(bal);
-    balEl.classList.toggle('exp', bal < 0);
+    balEl.classList.toggle('exp', withInc && bal < 0);
     $('#sumIncome').textContent = formatMoney(inc);
     $('#sumExpense').textContent = formatMoney(exp);
 
@@ -1426,7 +1442,9 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   function searchTx(q) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const num = parseMoney(q);
+    const inc = useIncome();
     return data.transactions.filter(t => {
+      if (!inc && t.type === 'income') return false;
       const c = catById(t.categoryId);
       const hay = (t.note + ' ' + (c ? c.name : '')).toLowerCase();
       if (words.every(w => hay.includes(w))) return true;
@@ -1531,6 +1549,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   }
 
   function renderCats() {
+    if (!useIncome()) ui.catTab = 'expense';
+    $('#catTabs').hidden = !useIncome();
     $('#catTabs').innerHTML = ['expense', 'income'].map(type =>
       `<button class="${ui.catTab === type ? 'on' : ''}" data-action="cat-tab" data-type="${type}">${type === 'expense' ? 'Расходы' : 'Доходы'}</button>`
     ).join('');
@@ -1561,7 +1581,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '07.12.2026 · 6';
+  const APP_VERSION = '07.12.2026 · 7';
   /* ===== Иконка приложения ===== */
   const ICON_KEY = 'budget-icon';
   const ICON_PRESETS = [['std', 'icons/apple-touch-icon.png?v=2'], ['pink', 'icons/preset-pink.png'], ['white', 'icons/preset-white.png']];
@@ -1594,6 +1614,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   applyIcon();
   function renderSettings() {
     $('#stVersion').textContent = APP_VERSION;
+    $('#incomeSwitch').checked = useIncome();
     const ic = getIcon();
     $('#icoPick').innerHTML = ICON_PRESETS.map(([k, src]) => `<button class="${ic.k === k ? 'on' : ''}" data-action="pick-icon" data-type="${k}" aria-label="Иконка"><img src="${src}" alt=""></button>`).join('')
       + (ic.k === 'own' && ic.src ? `<button class="on" aria-label="Своя иконка"><img src="${ic.src}" alt=""></button>` : '');
@@ -1674,7 +1695,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   function openTxSheet(id) {
     const t = id ? data.transactions.find(x => x.id === id) : null;
     if (id && !t) return;
-    txForm = { id: t ? t.id : null, type: t ? t.type : lastType, categoryId: t ? t.categoryId : null };
+    txForm = { id: t ? t.id : null, type: t ? t.type : (useIncome() ? lastType : 'expense'), categoryId: t ? t.categoryId : null };
     openSheet(`<div class="tx-form">
       <div class="sheet-head"><h3>${t ? 'Редактировать' : 'Новая операция'}</h3>${closeBtn}</div>
       <div class="seg" id="fType"></div>
@@ -1707,6 +1728,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   }
 
   function renderTxType() {
+    $('#fType').hidden = !useIncome() && txForm.type !== 'income';
     $('#fType').innerHTML = ['expense', 'income'].map(type =>
       `<button class="t-${type}${txForm.type === type ? ' on' : ''}" data-action="tx-type" data-type="${type}">${type === 'expense' ? 'Расход' : 'Доход'}</button>`
     ).join('');
@@ -2779,7 +2801,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       imports: data.imports,
       debts: data.debts,
       plans: data.plans,
-      cards: data.cards
+      cards: data.cards,
+      settings: data.settings
     };
     const json = JSON.stringify(payload, null, 2);
     const name = `budget-${todayISO()}.json`;
@@ -3020,6 +3043,11 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   });
   $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 
+  $('#incomeSwitch').addEventListener('change', e => {
+    data.settings = { ...(data.settings || {}), income: e.target.checked };
+    save(); render();
+    toast(e.target.checked ? 'Доходы снова учитываются' : 'Доходы скрыты — считаются только расходы');
+  });
   $('#iconFile').addEventListener('change', e => { iconFromFile(e.target.files && e.target.files[0]); e.target.value = ''; });
   $('#importFile').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
