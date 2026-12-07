@@ -345,7 +345,7 @@ button.legend-row:first-child { border-top: 0; }
 }
 .item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .item-title { font-size: 16px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item-sub { font-size: 13px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-sub { font-size: 13px; color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .item-amt { flex: none; font-size: 16px; font-weight: 650; }
 .chev { flex: none; width: 18px; height: 18px; color: var(--text-3); }
 
@@ -616,7 +616,8 @@ button.card:active { transform: scale(.98); }
   -webkit-appearance: none;
   appearance: none;
 }
-.input[type="date"] { line-height: 46px; }
+.input[type="date"], .input[type="month"] { line-height: 46px; text-align: left; }
+.input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .input::placeholder { color: var(--text-3); }
 .input:focus { outline: none; border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
 .input.amount { min-height: 64px; font-size: 30px; font-weight: 700; }
@@ -627,9 +628,11 @@ button.card:active { transform: scale(.98); }
 .tx-form .field { margin-bottom: 10px; }
 .tx-form .field > label, .tx-form .field > .lbl { margin-bottom: 4px; }
 .tx-form .input { min-height: 44px; }
-.tx-form .input[type="date"] { line-height: 42px; }
+.tx-form .input[type="date"], .tx-form .input[type="month"] { line-height: 42px; height: 44px; }
 .tx-form .input.amount { min-height: 52px; font-size: 26px; }
-.tx-form .row2 { display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; }
+.tx-form .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end; }
+.tx-form .row2 > * { min-width: 0; }
+.tx-form .row2 .input { width: 100%; min-width: 0; }
 .tx-form .row2 .input { font-size: 16px; padding: 0 10px; }
 .tx-form .btn { min-height: 48px; }
 /* Заметка: многострочная, растёт по высоте — текст виден целиком */
@@ -1034,7 +1037,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         }
       }
       plans.push({
-        id: x.id, kind: x.kind === 'inst' ? 'inst' : 'credit', name, amount: x.amount, day, start: x.start, count,
+        id: x.id, kind: x.kind === 'inst' ? 'inst' : 'credit', name, amount: x.amount, amountTry: validKop(x.amountTry) ? x.amountTry : 0, day, start: x.start, count,
         catId: typeof x.catId === 'string' ? x.catId : '', asExpense: x.asExpense !== false,
         note: String(x.note || '').trim().slice(0, 200), hidden: x.hidden === true, paid
       });
@@ -1201,6 +1204,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   let txForm = null;   // { id, type, categoryId }
   let catForm = null;  // { id, type, color }
   let limitForm = null;
+  let payForm = null;   // { id, ym, back }
   let planForm = null;  // { id, kind, catId }
   let debtForm = null;  // { mode: 'edit' | 'pay', id, dir } // { kind: 'total' | 'cat', id }
   let lastType = 'expense';
@@ -1503,7 +1507,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '07.12.2026 · 2';
+  const APP_VERSION = '07.12.2026 · 3';
   function renderSettings() {
     $('#stVersion').textContent = APP_VERSION;
     renderDebtsHome();
@@ -1556,6 +1560,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       limitForm = null;
       debtForm = null;
       planForm = null;
+      payForm = null;
     }, 320);
   }
   const closeBtn = `<button class="icon-btn" data-action="close-sheet" aria-label="Закрыть">
@@ -1604,6 +1609,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     </div>`);
     renderTxType();
     renderTxCats();
+    // новая операция — сразу клавиатура для суммы
+    if (!t) { try { $('#fAmount').focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
   }
 
   function renderTxType() {
@@ -1613,7 +1620,12 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   }
   function renderTxCats() {
     // скрытые категории не показываем, кроме той, что уже стоит у редактируемой операции
-    $('#fCats').innerHTML = data.categories.filter(c => c.type === txForm.type && (!c.hidden || c.id === txForm.categoryId)).map(c =>
+    const since = isoOf(new Date(Date.now() - 120 * 86400000));
+    const freq = new Map();
+    for (const t of data.transactions) if (t.date >= since) freq.set(t.categoryId, (freq.get(t.categoryId) || 0) + 1);
+    const list = data.categories.filter(c => c.type === txForm.type && (!c.hidden || c.id === txForm.categoryId))
+      .map((c, i) => ({ c, i })).sort((a, b) => (freq.get(b.c.id) || 0) - (freq.get(a.c.id) || 0) || a.i - b.i).map(x => x.c);
+    $('#fCats').innerHTML = list.map(c =>
       `<button class="chip${c.id === txForm.categoryId ? ' on' : ''}" data-action="pick-cat" data-id="${esc(c.id)}">
         <span>${catIcon(c)}</span><span>${esc(c.name)}</span></button>`
     ).join('');
@@ -1810,6 +1822,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   }
 
   /* ===== Долги ===== */
+  // В разделе «Долги и платежи» все суммы в рублях
+  const formatRub = kop => formatMoney(kop).replace('₺', '₽');
   const paid = d => d.payments.reduce((a, y) => a + y.amount, 0);
   const left = d => Math.max(d.amount - paid(d), 0);
   const debtTotals = () => {
@@ -1820,7 +1834,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   function renderDebtsHome() {
     const { me, i } = debtTotals();
     const sub = data.debts.length
-      ? `Мне должны <b class="num inc">${formatMoney(me)}</b> · я должна <b class="num exp">${formatMoney(i)}</b>`
+      ? `Мне должны <b class="num inc">${formatRub(me)}</b> · я должна <b class="num exp">${formatRub(i)}</b>`
       : 'Записывайте, кто кому сколько должен';
     $('#debtsHome').innerHTML = `<button class="card glass debts-card" data-action="nav" data-screen="debts" style="width:100%;text-align:left;font:inherit;color:inherit">
       <span class="dc-ic">🤝</span>
@@ -1833,10 +1847,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     const pct = Math.min(p / d.amount, 1) * 100;
     const dt = dateOf(d.date);
     const sub = closed
-      ? `Возвращено полностью · ${formatMoney(d.amount)}`
-      : `${p ? `Вернули ${formatMoney(p)} из ${formatMoney(d.amount)}` : `Всего ${formatMoney(d.amount)}`} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`;
+      ? `Возвращено полностью · ${formatRub(d.amount)}`
+      : `${p ? `Вернули ${formatRub(p)} из ${formatRub(d.amount)}` : `Всего ${formatRub(d.amount)}`} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`;
     return `<button class="debt${closed ? ' closed' : ''}" data-action="open-debt" data-id="${esc(d.id)}">
-      <div class="debt-top"><span class="debt-name">${esc(d.person)}${d.hidden ? '<span class="hid-badge">скрыт</span>' : ''}</span><span class="debt-left num ${d.dir === 'me' ? 'inc' : 'exp'}">${closed ? formatMoney(d.amount) : 'осталось ' + formatMoney(l)}</span></div>
+      <div class="debt-top"><span class="debt-name">${esc(d.person)}${d.hidden ? '<span class="hid-badge">скрыт</span>' : ''}</span><span class="debt-left num ${d.dir === 'me' ? 'inc' : 'exp'}">${closed ? formatRub(d.amount) : 'осталось ' + formatRub(l)}</span></div>
       <div class="debt-sub num">${sub}${d.note ? ' · ' + esc(d.note) : ''}</div>
       <div class="bar"><i style="width:${pct}%"></i></div>
     </button>`;
@@ -1848,8 +1862,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     $('#plansPane').hidden = ui.debtsMode !== 'plans';
     if (ui.debtsMode === 'plans') { renderPlans(); return; }
     const { me, i } = debtTotals();
-    $('#dOwedMe').textContent = formatMoney(me);
-    $('#dIOwe').textContent = formatMoney(i);
+    $('#dOwedMe').textContent = formatRub(me);
+    $('#dIOwe').textContent = formatRub(i);
     $('#debtTabs').innerHTML = [['me', 'Мне должны'], ['i', 'Я должна']].map(([k, n]) =>
       `<button class="${ui.debtTab === k ? 'on' : ''}" data-action="debt-tab" data-type="${k}">${n}</button>`).join('');
     const list = data.debts.filter(d => d.dir === ui.debtTab).sort((a, b) => b.date.localeCompare(a.date));
@@ -1875,7 +1889,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         <div class="err" id="ePerson"></div>
       </div>
       <div class="field">
-        <label for="fDebtAmount">Сумма долга, ₺</label>
+        <label for="fDebtAmount">Сумма долга, ₽</label>
         <input class="input amount num" id="fDebtAmount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0" value="${d ? moneyToInput(d.amount) : ''}">
         <div class="err" id="eDebtAmount"></div>
       </div>
@@ -1912,7 +1926,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     if (debtForm.id) {
       const d = data.debts.find(x => x.id === debtForm.id);
       if (!d) { closeSheet(); return; }
-      if (amount < paid(d)) { setErr('fDebtAmount', 'eDebtAmount', `Уже вернули ${formatMoney(paid(d))} — сумма не может быть меньше`); return; }
+      if (amount < paid(d)) { setErr('fDebtAmount', 'eDebtAmount', `Уже вернули ${formatRub(paid(d))} — сумма не может быть меньше`); return; }
       Object.assign(d, { dir: debtForm.dir, person, amount, date, note });
     } else {
       data.debts.push({ id: uid(), dir: debtForm.dir, person, amount, date, note, payments: [] });
@@ -1932,11 +1946,11 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     openSheet(`<div class="tx-form">
       <div class="sheet-head"><h3>${esc(d.person)}</h3>${closeBtn}</div>
       <div class="label" style="font-size:14px;color:var(--text-2)">${d.dir === 'me' ? 'Мне должны' : 'Я должна'} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}${d.note ? ' · ' + esc(d.note) : ''}</div>
-      <div class="debt-big num ${l ? (d.dir === 'me' ? 'inc' : 'exp') : ''}">${l ? 'Осталось ' + formatMoney(l) : 'Долг закрыт'}</div>
-      <div class="field-note" style="margin:0 0 10px">Всего ${formatMoney(d.amount)} · ${d.dir === 'me' ? 'вернули' : 'я вернула'} ${formatMoney(paid(d))}</div>
+      <div class="debt-big num ${l ? (d.dir === 'me' ? 'inc' : 'exp') : ''}">${l ? 'Осталось ' + formatRub(l) : 'Долг закрыт'}</div>
+      <div class="field-note" style="margin:0 0 10px">Всего ${formatRub(d.amount)} · ${d.dir === 'me' ? 'вернули' : 'я вернула'} ${formatRub(paid(d))}</div>
       ${l ? `<div class="row2">
         <div class="field">
-          <label for="fPayAmount">${d.dir === 'me' ? 'Мне вернули' : 'Я вернула'}, ₺</label>
+          <label for="fPayAmount">${d.dir === 'me' ? 'Мне вернули' : 'Я вернула'}, ₽</label>
           <input class="input num" id="fPayAmount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="${moneyToInput(l)}">
         </div>
         <div class="field">
@@ -1946,10 +1960,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       </div>
       <div class="err" id="ePay" style="margin-top:-6px;margin-bottom:8px"></div>
       <button class="btn btn-primary" data-action="save-pay">Записать возврат</button>
-      <button class="btn btn-ghost" data-action="pay-all">Вернули всё (${formatMoney(l)})</button>` : ''}
+      <button class="btn btn-ghost" data-action="pay-all">Вернули всё (${formatRub(l)})</button>` : ''}
       ${pays.length ? `<h2 class="sec" style="margin-left:2px">История возвратов</h2><div>${pays.map(y => {
         const yd = dateOf(y.date);
-        return `<div class="pay-row num"><span>${yd.getDate()} ${MONTHS_GEN[yd.getMonth()]} ${yd.getFullYear()}</span><span><b>${formatMoney(y.amount)}</b>
+        return `<div class="pay-row num"><span>${yd.getDate()} ${MONTHS_GEN[yd.getMonth()]} ${yd.getFullYear()}</span><span><b>${formatRub(y.amount)}</b>
           <button data-action="del-pay" data-id="${esc(y.id)}">удалить</button></span></div>`;
       }).join('')}</div>` : ''}
       <button class="btn btn-ghost" data-action="edit-debt" style="margin-top:12px">Изменить долг</button>
@@ -1962,13 +1976,13 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     if (!d) return;
     const l = left(d);
     if (amount === null || amount <= 0) { setErr('fPayAmount', 'ePay', 'Введите сумму, например 200'); return; }
-    if (amount > l) { setErr('fPayAmount', 'ePay', `Больше остатка: осталось ${formatMoney(l)}`); return; }
+    if (amount > l) { setErr('fPayAmount', 'ePay', `Больше остатка: осталось ${formatRub(l)}`); return; }
     const date = $('#fPayDate') ? $('#fPayDate').value : todayISO();
     if (!isValidDate(date)) { setErr('fPayDate', 'ePay', 'Укажите дату'); return; }
     d.payments.push({ id: uid(), amount, date });
     save();
     const nl = left(d);
-    toast(nl ? `Записано. Осталось ${formatMoney(nl)}` : 'Долг закрыт полностью');
+    toast(nl ? `Записано. Осталось ${formatRub(nl)}` : 'Долг закрыт полностью');
     openDebt(d.id); render();
   }
 
@@ -2010,7 +2024,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       <div class="pl-main">${inPlan
         ? `<span class="pl-name">Платёж ${x.n} из ${x.pl.count}</span><span class="pl-sub num">${shortDate(x.due)} ${x.due.slice(0, 4)}</span>`
         : `<span class="pl-name">${esc(x.pl.name)}</span><span class="pl-sub num">${shortDate(x.due)} · платёж ${x.n} из ${x.pl.count}</span>`}</div>
-      <div class="pl-amt num">${formatMoney(x.pl.amount)}<small class="${st.cls}">${st.text}</small></div>
+      <div class="pl-amt num">${formatRub(x.pl.amount)}<small class="${st.cls}">${st.text}</small></div>
       <button class="pay-btn${x.paid ? ' done' : ''}" data-action="${x.paid ? 'unpay-plan' : 'pay-plan'}" data-id="${esc(x.pl.id)}" data-ym="${x.ym}">${x.paid ? '✓' : 'Оплатить'}</button>
     </div>`;
   }
@@ -2022,10 +2036,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     const first = soon[0];
     const sum = soon.reduce((a, p) => a + p.pl.amount, 0);
     const title = late.length ? `Просрочен платёж: ${esc(first.pl.name)}` : `Скоро платёж: ${esc(first.pl.name)}`;
-    const more = soon.length > 1 ? ` и ещё ${soon.length - 1} — всего ${formatMoney(sum)}` : '';
+    const more = soon.length > 1 ? ` и ещё ${soon.length - 1} — всего ${formatRub(sum)}` : '';
     $('#planAlert').innerHTML = `<button class="card glass pl-alert${late.length ? ' late' : ''}" data-action="go-plans">
       <span class="dc-ic">💳</span>
-      <span style="flex:1;min-width:0"><b>${title}</b><small class="num">${formatMoney(first.pl.amount)} · ${shortDate(first.due)} · ${payState(first).text}${more}</small></span>
+      <span style="flex:1;min-width:0"><b>${title}</b><small class="num">${formatRub(first.pl.amount)} · ${shortDate(first.due)} · ${payState(first).text}${more}</small></span>
       <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
     </button>`;
   }
@@ -2037,10 +2051,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     const totalLeft = data.plans.filter(pl => !pl.hidden).reduce((a, pl) => a + planLeft(pl), 0);
     const late = allPayments(p => !p.paid && daysTo(p.due) < 0);
     $('#plSummary').innerHTML = `<div class="debt-sum">
-        <div class="mini"><div class="label">К оплате за ${MONTHS[Number(ym.slice(5)) - 1].toLowerCase()}</div><div class="v num">${formatMoney(due - paidSum)}</div></div>
-        <div class="mini"><div class="label">Осталось выплатить всего</div><div class="v num exp">${formatMoney(totalLeft)}</div></div>
+        <div class="mini"><div class="label">К оплате за ${MONTHS[Number(ym.slice(5)) - 1].toLowerCase()}</div><div class="v num">${formatRub(due - paidSum)}</div></div>
+        <div class="mini"><div class="label">Осталось выплатить всего</div><div class="v num exp">${formatRub(totalLeft)}</div></div>
       </div>
-      <div class="field-note" style="margin:10px 2px 0">${due ? `Оплачено ${formatMoney(paidSum)} из ${formatMoney(due)} в этом месяце` : 'В этом месяце платежей нет'}${late.length ? ` · <span class="st-late">просрочено: ${late.length}</span>` : ''}</div>`;
+      <div class="field-note" style="margin:10px 2px 0">${due ? `Оплачено ${formatRub(paidSum)} из ${formatRub(due)} в этом месяце` : 'В этом месяце платежей нет'}${late.length ? ` · <span class="st-late">просрочено: ${late.length}</span>` : ''}</div>`;
     // календарь месяца
     const [y, m] = ym.split('-').map(Number);
     const days = new Date(y, m, 0).getDate();
@@ -2087,8 +2101,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     const st = next ? payState(next) : null;
     return `<button class="plan" data-action="open-plan" data-id="${esc(pl.id)}">
       <div class="debt-top"><span class="debt-name">${esc(pl.name)}<span class="kind-badge">${KIND[pl.kind]}</span>${pl.hidden ? '<span class="hid-badge">скрыт</span>' : ''}</span>
-        <span class="debt-left num ${next ? 'exp' : 'inc'}">${next ? 'осталось ' + formatMoney(planLeft(pl)) : 'выплачено'}</span></div>
-      <div class="debt-sub num">Оплачено ${done} из ${pl.count} · по ${formatMoney(pl.amount)}${next ? ` · следующий ${shortDate(next.due)} <span class="${st.cls}">(${st.text})</span>` : ''}</div>
+        <span class="debt-left num ${next ? 'exp' : 'inc'}">${next ? 'осталось ' + formatRub(planLeft(pl)) : 'выплачено'}</span></div>
+      <div class="debt-sub num">Оплачено ${done} из ${pl.count} · по ${formatRub(pl.amount)}${next ? ` · следующий ${shortDate(next.due)} <span class="${st.cls}">(${st.text})</span>` : ''}</div>
       <div class="bar"><i style="width:${done / pl.count * 100}%"></i></div>
     </button>`;
   }
@@ -2107,7 +2121,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         <div class="err" id="ePlName"></div>
       </div>
       <div class="field">
-        <label for="fPlAmount">Сумма одного платежа, ₺</label>
+        <label for="fPlAmount">Сумма одного платежа, ₽</label>
         <input class="input amount num" id="fPlAmount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0" value="${pl ? moneyToInput(pl.amount) : ''}">
         <div class="err" id="ePlAmount"></div>
       </div>
@@ -2128,7 +2142,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
           <input class="input" id="fPlStart" type="month" value="${pl ? pl.start : todayISO().slice(0, 7)}">
         </div>
         ${pl ? '<div></div>' : `<div class="field">
-          <label for="fPlDone">Уже оплачено платежей</label>
+          <label for="fPlDone">Оплачено платежей</label>
           <input class="input num" id="fPlDone" type="text" inputmode="decimal" autocomplete="off" placeholder="например, 8" value="">
         </div>`}
       </div>
@@ -2136,7 +2150,13 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         <span class="lbl">Категория расхода</span>
         <div class="chips" id="fPlCats"></div>
       </div>
-      <label class="check-row"><input type="checkbox" id="fPlExp" ${!pl || pl.asExpense ? 'checked' : ''}> Записывать оплату в расходы</label>
+      <label class="check-row"><input type="checkbox" id="fPlExp" data-action="plan-exp" ${!pl || pl.asExpense ? 'checked' : ''}> Записывать оплату в расходы</label>
+      <div class="field" id="fPlTryWrap" ${!pl || pl.asExpense ? '' : 'hidden'}>
+        <label for="fPlTry">Сумма в лирах (запишется в расходы), ₺</label>
+        <input class="input num" id="fPlTry" type="text" inputmode="decimal" autocomplete="off" placeholder="например, 3 200" value="${pl && pl.amountTry ? moneyToInput(pl.amountTry) : ''}">
+        <div class="err" id="ePlTry"></div>
+        <div class="field-note">При каждой оплате эту сумму можно поправить под текущий курс.</div>
+      </div>
       <div class="field">
         <label for="fPlNote">Заметка</label>
         <textarea class="input note" id="fPlNote" rows="1" maxlength="200" enterkeyhint="done" placeholder="Банк, магазин, процент…">${esc(pl ? pl.note : '')}</textarea>
@@ -2173,20 +2193,25 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       if (Number.isInteger(n) && n <= count) done = n;
       else if (amount && asMoney !== null && asMoney >= amount && asMoney % amount === 0 && asMoney / amount <= count) {
         done = asMoney / amount;
-        doneNote = `${formatMoney(asMoney)} — это ${done} платеж${done % 10 === 1 && done % 100 !== 11 ? '' : (done % 10 >= 2 && done % 10 <= 4 && (done % 100 < 10 || done % 100 >= 20) ? 'а' : 'ей')}`;
+        doneNote = `${formatRub(asMoney)} — это ${done} платеж${done % 10 === 1 && done % 100 !== 11 ? '' : (done % 10 >= 2 && done % 10 <= 4 && (done % 100 < 10 || done % 100 >= 20) ? 'а' : 'ей')}`;
       } else done = NaN;
     }
     let msg = '';
     if (!Number.isInteger(day) || day < 1 || day > 31) msg = 'День оплаты — число от 1 до 31';
     else if (!Number.isInteger(count) || count < 1 || count > 600) msg = 'Всего платежей — число от 1 до 600';
     else if (!Number.isInteger(done) || done < 0 || done > count) msg = amount && parseMoney(doneEl.value) > amount
-      ? `Не делится на платежи по ${formatMoney(amount)}. Впишите количество платежей, например 8`
+      ? `Не делится на платежи по ${formatRub(amount)}. Впишите количество платежей, например 8`
       : 'Впишите, сколько платежей уже оплачено (число, не больше всех платежей)';
     $('#ePlNums').textContent = msg; if (msg) ok = false;
     const start = $('#fPlStart').value;
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(start)) { $('#ePlNums').textContent = 'Укажите месяц первого платежа'; ok = false; }
     if (!ok) return;
-    const fields = { kind: planForm.kind, name, amount, day, count, start, catId: planForm.catId, asExpense: $('#fPlExp').checked, note: $('#fPlNote').value.trim().slice(0, 200) };
+    const asExpense = $('#fPlExp').checked;
+    const tryRaw = $('#fPlTry').value.trim();
+    const amountTry = tryRaw ? parseMoney(tryRaw) : 0;
+    if (asExpense && (amountTry === null || amountTry <= 0 || amountTry > MAX_KOP)) { setErr('fPlTry', 'ePlTry', 'Впишите сумму в лирах, которая пойдёт в расходы'); return; }
+    setErr('fPlTry', 'ePlTry', '');
+    const fields = { kind: planForm.kind, name, amount, amountTry: amountTry || 0, day, count, start, catId: planForm.catId, asExpense, note: $('#fPlNote').value.trim().slice(0, 200) };
     if (planForm.id) {
       const pl = data.plans.find(x => x.id === planForm.id);
       if (!pl) { closeSheet(); return; }
@@ -2200,23 +2225,58 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     save(); closeSheet(); render();
     toast(doneNote ? `Сохранено. ${doneNote}` : 'Сохранено');
   }
-  function payPlan(id, ym) {
+  // Оплата. Если оплата пишется в расходы — спрашиваем сумму в лирах (курс меняется)
+  function askPayPlan(id, ym, back) {
+    const pl = data.plans.find(x => x.id === id);
+    if (!pl || pl.paid[ym]) return;
+    if (!pl.asExpense) { payPlan(id, ym); refreshPlanView(id); return; }
+    const p = planSchedule(pl).find(x => x.ym === ym);
+    const cat = catById(pl.catId);
+    payForm = { id, ym, back };
+    openSheet(`<div class="tx-form">
+      <div class="sheet-head"><h3>Оплата</h3>${closeBtn}</div>
+      <div class="label" style="font-size:14px;color:var(--text-2)">${esc(pl.name)} · платёж ${p.n} из ${pl.count} · ${shortDate(p.due)}</div>
+      <div class="debt-big num">${formatRub(pl.amount)}</div>
+      <div class="field">
+        <label for="fPayTry">Записать в расходы${cat ? ` («${esc(cat.name)}»)` : ''}, ₺</label>
+        <input class="input amount num" id="fPayTry" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="сумма в лирах" value="${pl.amountTry ? moneyToInput(pl.amountTry) : ''}">
+        <div class="err" id="ePayTry"></div>
+      </div>
+      <div class="field">
+        <label for="fPayDate">Дата оплаты</label>
+        <input class="input" id="fPayDate" type="date" min="2000-01-01" max="2100-12-31" value="${todayISO()}">
+      </div>
+      <button class="btn btn-primary" data-action="confirm-pay">Оплатить</button>
+    </div>`);
+  }
+  function confirmPay() {
+    if (!payForm) return;
+    const tryAmt = parseMoney($('#fPayTry').value);
+    if (tryAmt === null || tryAmt <= 0 || tryAmt > MAX_KOP) { setErr('fPayTry', 'ePayTry', 'Впишите сумму в лирах, например 3 200'); return; }
+    const date = isValidDate($('#fPayDate').value) ? $('#fPayDate').value : todayISO();
+    const { id, ym, back } = payForm;
+    payPlan(id, ym, tryAmt, date);
+    if (back) openPlan(id); else closeSheet();
+    render();
+  }
+  function payPlan(id, ym, tryAmt, payDate) {
     const pl = data.plans.find(x => x.id === id);
     if (!pl || pl.paid[ym]) return;
     const p = planSchedule(pl).find(x => x.ym === ym);
     if (!p) return;
-    const date = todayISO();
+    const date = payDate || todayISO();
     let txId = null;
-    if (pl.asExpense) {
+    if (pl.asExpense && tryAmt) {
       const cat = catById(pl.catId);
       txId = uid();
-      data.transactions.push({ id: txId, type: 'expense', amount: pl.amount, categoryId: cat && cat.type === 'expense' ? cat.id : OTHER.expense,
-        date, note: `${pl.name} — платёж ${p.n} из ${pl.count}`, createdAt: Date.now() });
+      data.transactions.push({ id: txId, type: 'expense', amount: tryAmt, categoryId: cat && cat.type === 'expense' ? cat.id : OTHER.expense,
+        date, note: `${pl.name} — платёж ${p.n} из ${pl.count} (${formatRub(pl.amount)})`, createdAt: Date.now() });
+      pl.amountTry = tryAmt;   // запоминаем последнюю сумму в лирах
     }
     pl.paid[ym] = { date, txId };
     save();
     const left = planLeft(pl);
-    toast(left ? `Оплачено. Осталось ${formatMoney(left)}` : `«${pl.name}» выплачен полностью`);
+    toast(left ? `Оплачено. Осталось ${formatRub(left)}` : `«${pl.name}» выплачен полностью`);
   }
   function unpayPlan(id, ym) {
     const pl = data.plans.find(x => x.id === id);
@@ -2238,9 +2298,9 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     const cat = catById(pl.catId);
     openSheet(`<div class="tx-form">
       <div class="sheet-head"><h3>${esc(pl.name)}</h3>${closeBtn}</div>
-      <div class="label" style="font-size:14px;color:var(--text-2)">${KIND[pl.kind]} · ${pl.day}-го числа · по ${formatMoney(pl.amount)}${pl.note ? ' · ' + esc(pl.note) : ''}</div>
-      <div class="debt-big num ${done < pl.count ? 'exp' : 'inc'}">${done < pl.count ? 'Осталось ' + formatMoney(planLeft(pl)) : 'Выплачено полностью'}</div>
-      <div class="field-note" style="margin:0 0 10px">Оплачено ${done} из ${pl.count} · всего ${formatMoney(pl.amount * pl.count)}${pl.asExpense && cat ? ` · оплаты пишутся в «${esc(cat.name)}»` : ' · оплаты не пишутся в расходы'}</div>
+      <div class="label" style="font-size:14px;color:var(--text-2)">${KIND[pl.kind]} · ${pl.day}-го числа · по ${formatRub(pl.amount)}${pl.note ? ' · ' + esc(pl.note) : ''}</div>
+      <div class="debt-big num ${done < pl.count ? 'exp' : 'inc'}">${done < pl.count ? 'Осталось ' + formatRub(planLeft(pl)) : 'Выплачено полностью'}</div>
+      <div class="field-note" style="margin:0 0 10px">Оплачено ${done} из ${pl.count} · всего ${formatRub(pl.amount * pl.count)}${pl.asExpense && cat ? ` · оплаты пишутся в «${esc(cat.name)}»` : ' · оплаты не пишутся в расходы'}</div>
       <div>${sch.map(p => payRow({ pl, ...p }, true)).join('')}</div>
       <button class="btn btn-ghost" data-action="edit-plan" style="margin-top:12px">Изменить</button>
       <button class="btn btn-ghost" data-action="hide-plan">${pl.hidden ? 'Показать' : 'Скрыть'}</button>
@@ -2427,7 +2487,9 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       case 'plan-kind': if (planForm) { planForm.kind = el.dataset.type === 'inst' ? 'inst' : 'credit'; renderPlanKind(); } break;
       case 'plan-cat': if (planForm) { planForm.catId = id; renderPlanCats(); } break;
       case 'save-plan': savePlan(); break;
-      case 'pay-plan': payPlan(id, el.dataset.ym); refreshPlanView(id); break;
+      case 'pay-plan': askPayPlan(id, el.dataset.ym, !!(planForm && planForm.view)); break;
+      case 'confirm-pay': confirmPay(); break;
+      case 'plan-exp': { const w = $('#fPlTryWrap'); if (w) w.hidden = !el.checked; break; }
       case 'unpay-plan': if (unpayPlan(id, el.dataset.ym)) refreshPlanView(id); break;
       case 'toggle-hid-plans': ui.showHidPlans = !ui.showHidPlans; renderPlans(); break;
       case 'hide-plan': {
@@ -2490,10 +2552,33 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     if (txForm) saveTx();
     else if (catForm) saveCat();
     else if (limitForm) saveLimit();
+    else if (payForm) confirmPay();
     else if (planForm && !planForm.view) savePlan();
     else if (debtForm && debtForm.mode === 'edit') saveDebt();
     else if (debtForm && debtForm.mode === 'pay' && $('#fPayAmount')) addPayment(parseMoney($('#fPayAmount').value));
   });
+
+  // Окно можно закрыть, смахнув его вниз за верхнюю часть
+  (() => {
+    const sheet = $('#sheet');
+    let y0 = null, dy = 0;
+    sheet.addEventListener('touchstart', e => {
+      const top = sheet.getBoundingClientRect().top;
+      if (sheet.scrollTop > 0 || e.touches[0].clientY - top > 70 || e.target.closest('input, textarea, button:not(.icon-btn)')) { y0 = null; return; }
+      y0 = e.touches[0].clientY; dy = 0; sheet.style.transition = 'none';
+    }, { passive: true });
+    sheet.addEventListener('touchmove', e => {
+      if (y0 === null) return;
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      sheet.style.transform = `translateY(${dy}px)`;
+    }, { passive: true });
+    sheet.addEventListener('touchend', () => {
+      if (y0 === null) return;
+      sheet.style.transition = ''; sheet.style.transform = '';
+      if (dy > 90) closeSheet();
+      y0 = null;
+    });
+  })();
 
   $('#sheet').addEventListener('input', e => { if (e.target.matches('textarea.note')) fitNotes(); });
 
