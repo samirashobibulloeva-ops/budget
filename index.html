@@ -1503,7 +1503,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '07.12.2026 · 1';
+  const APP_VERSION = '07.12.2026 · 2';
   function renderSettings() {
     $('#stVersion').textContent = APP_VERSION;
     renderDebtsHome();
@@ -2128,8 +2128,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
           <input class="input" id="fPlStart" type="month" value="${pl ? pl.start : todayISO().slice(0, 7)}">
         </div>
         ${pl ? '<div></div>' : `<div class="field">
-          <label for="fPlDone">Уже оплачено</label>
-          <input class="input num" id="fPlDone" type="text" inputmode="numeric" autocomplete="off" placeholder="0" value="">
+          <label for="fPlDone">Уже оплачено платежей</label>
+          <input class="input num" id="fPlDone" type="text" inputmode="decimal" autocomplete="off" placeholder="например, 8" value="">
         </div>`}
       </div>
       <div class="field">
@@ -2163,11 +2163,25 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     const amount = parseMoney($('#fPlAmount').value);
     if (amount === null || amount <= 0 || amount > MAX_KOP) { setErr('fPlAmount', 'ePlAmount', 'Введите сумму платежа, например 1500'); ok = false; } else setErr('fPlAmount', 'ePlAmount', '');
     const day = Number($('#fPlDay').value), count = Number($('#fPlCount').value);
-    const doneEl = $('#fPlDone'); const done = doneEl && doneEl.value.trim() ? Number(doneEl.value) : 0;
+    const doneEl = $('#fPlDone');
+    let done = 0, doneNote = '';
+    if (doneEl && doneEl.value.trim()) {
+      const raw = doneEl.value.replace(/[\s\u00A0]/g, '').replace(',', '.');
+      const n = Number(raw);
+      // ввели сумму в лирах (больше числа платежей) — переводим в количество платежей
+      const asMoney = parseMoney(doneEl.value);
+      if (Number.isInteger(n) && n <= count) done = n;
+      else if (amount && asMoney !== null && asMoney >= amount && asMoney % amount === 0 && asMoney / amount <= count) {
+        done = asMoney / amount;
+        doneNote = `${formatMoney(asMoney)} — это ${done} платеж${done % 10 === 1 && done % 100 !== 11 ? '' : (done % 10 >= 2 && done % 10 <= 4 && (done % 100 < 10 || done % 100 >= 20) ? 'а' : 'ей')}`;
+      } else done = NaN;
+    }
     let msg = '';
     if (!Number.isInteger(day) || day < 1 || day > 31) msg = 'День оплаты — число от 1 до 31';
     else if (!Number.isInteger(count) || count < 1 || count > 600) msg = 'Всего платежей — число от 1 до 600';
-    else if (!Number.isInteger(done) || done < 0 || done > count) msg = '«Уже оплачено» не может быть больше всех платежей';
+    else if (!Number.isInteger(done) || done < 0 || done > count) msg = amount && parseMoney(doneEl.value) > amount
+      ? `Не делится на платежи по ${formatMoney(amount)}. Впишите количество платежей, например 8`
+      : 'Впишите, сколько платежей уже оплачено (число, не больше всех платежей)';
     $('#ePlNums').textContent = msg; if (msg) ok = false;
     const start = $('#fPlStart').value;
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(start)) { $('#ePlNums').textContent = 'Укажите месяц первого платежа'; ok = false; }
@@ -2184,7 +2198,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       data.plans.push(pl);
     }
     save(); closeSheet(); render();
-    toast('Сохранено');
+    toast(doneNote ? `Сохранено. ${doneNote}` : 'Сохранено');
   }
   function payPlan(id, ym) {
     const pl = data.plans.find(x => x.id === id);
