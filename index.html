@@ -522,6 +522,10 @@ button.card:active { transform: scale(.98); }
 .log-row span { flex: 1; min-width: 0; color: var(--text-2); }
 .log-row b { font-weight: 650; }
 .log-row .x { border: 0; background: none; color: var(--text-3); font-size: 20px; width: 36px; height: 36px; }
+.ico-pick { display: flex; gap: 12px; flex-wrap: wrap; }
+.ico-pick button { padding: 0; border: 0; background: none; border-radius: 18px; width: 64px; height: 64px; box-shadow: 0 0 0 1px var(--field-border); overflow: hidden; }
+.ico-pick button.on { box-shadow: 0 0 0 3px var(--accent); }
+.ico-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pay-btn.done { background: var(--field); color: var(--income); border: 1px solid var(--field-border); }
 .plan { display: block; width: 100%; padding: 12px 2px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; }
 .plan:first-child { border-top: 0; }
@@ -826,6 +830,15 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         Импорт из JSON
         <input type="file" id="importFile" class="visually-hidden" accept="application/json,.json">
       </label>
+    </div>
+    <div class="card glass">
+      <h2>Иконка приложения</h2>
+      <div class="ico-pick" id="icoPick"></div>
+      <label class="btn btn-ghost" style="margin-top:12px">
+        Своя картинка из галереи
+        <input type="file" id="iconFile" class="visually-hidden" accept="image/*">
+      </label>
+      <div class="hint" id="icoHint" style="margin:12px 4px 0"></div>
     </div>
     <div class="card glass">
       <h2>Данные</h2>
@@ -1548,9 +1561,46 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '07.12.2026 · 4';
+  const APP_VERSION = '07.12.2026 · 5';
+  /* ===== Иконка приложения ===== */
+  const ICON_KEY = 'budget-icon';
+  const ICON_PRESETS = [['std', 'icons/apple-touch-icon.png?v=2'], ['pink', 'icons/preset-pink.png'], ['white', 'icons/preset-white.png']];
+  function getIcon() { try { return JSON.parse(localStorage.getItem(ICON_KEY)) || { k: 'std' }; } catch (e) { return { k: 'std' }; } }
+  function iconSrc(ic) { if (ic.k === 'own' && ic.src) return ic.src; const p = ICON_PRESETS.find(x => x[0] === ic.k); return (p || ICON_PRESETS[0])[1]; }
+  function applyIcon() {
+    const src = iconSrc(getIcon());
+    for (const sel of ['link[rel="apple-touch-icon"]', 'link[rel="icon"]']) { const l = document.querySelector(sel); if (l) l.href = src; }
+  }
+  function setIcon(ic) {
+    try { localStorage.setItem(ICON_KEY, JSON.stringify(ic)); } catch (e) { toast('Не удалось сохранить картинку'); return; }
+    applyIcon(); renderSettings();
+    toast('Иконка выбрана — теперь добавьте приложение на экран «Домой» заново');
+  }
+  function iconFromFile(file) {
+    if (!file || !/^image\//.test(file.type)) { toast('Выберите картинку'); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const n = 180, cv = document.createElement('canvas'); cv.width = cv.height = n;
+      const ctx = cv.getContext('2d'), m = Math.min(img.width, img.height);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, n, n);
+      ctx.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, n, n);
+      URL.revokeObjectURL(url);
+      setIcon({ k: 'own', src: cv.toDataURL('image/png') });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('Не получилось открыть картинку'); };
+    img.src = url;
+  }
+  applyIcon();
   function renderSettings() {
     $('#stVersion').textContent = APP_VERSION;
+    const ic = getIcon();
+    $('#icoPick').innerHTML = ICON_PRESETS.map(([k, src]) => `<button class="${ic.k === k ? 'on' : ''}" data-action="pick-icon" data-type="${k}" aria-label="Иконка"><img src="${src}" alt=""></button>`).join('')
+      + (ic.k === 'own' && ic.src ? `<button class="on" aria-label="Своя иконка"><img src="${ic.src}" alt=""></button>` : '');
+    const inApp = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    $('#icoHint').innerHTML = inApp
+      ? '<b>Важно:</b> iPhone меняет значок только при новом добавлении на экран «Домой». Выбирать иконку нужно в Safari: откройте сайт в Safari → Настройки → выберите иконку → «Поделиться» → «На экран „Домой“». Перед удалением старого значка сделайте «Экспорт в JSON», потом в новом — «Импорт».'
+      : 'После выбора нажмите «Поделиться» → «На экран „Домой“». Если старый значок уже есть — сначала сделайте в нём «Экспорт в JSON», удалите его, добавьте новый и сделайте «Импорт».';
     renderDebtsHome();
     $('#stOps').textContent = String(data.transactions.length);
     $('#stCats').textContent = String(data.categories.length);
@@ -2917,6 +2967,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         Promise.resolve(swReg ? swReg.update() : null).catch(() => {}).finally(() => setTimeout(() => location.reload(), 1200));
         break;
       case 'export': exportData(); break;
+      case 'pick-icon': setIcon({ k: ICON_PRESETS.some(x => x[0] === el.dataset.type) ? el.dataset.type : 'std' }); break;
     }
   });
 
@@ -2969,6 +3020,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   });
   $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 
+  $('#iconFile').addEventListener('change', e => { iconFromFile(e.target.files && e.target.files[0]); e.target.value = ''; });
   $('#importFile').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
     importFile(f).finally(() => { e.target.value = ''; });

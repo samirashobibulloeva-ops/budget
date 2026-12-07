@@ -1,7 +1,7 @@
 // Офлайн-кэш приложения. При обновлении файлов на сайте поменяйте VERSION.
-const VERSION = 'budget-v14';
+const VERSION = 'budget-v15';
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
-  './icons/apple-touch-icon.png?v=2', './icons/icon-192.png?v=2', './icons/icon-512.png?v=2', './icons/favicon-32.png?v=2'];
+  './icons/apple-touch-icon.png?v=2', './icons/icon-192.png?v=2', './icons/icon-512.png?v=2', './icons/favicon-32.png?v=2', './icons/preset-pink.png', './icons/preset-white.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' — берём свежие файлы с сайта, а не из кэша браузера
