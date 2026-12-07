@@ -1561,7 +1561,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '07.12.2026 · 5';
+  const APP_VERSION = '07.12.2026 · 6';
   /* ===== Иконка приложения ===== */
   const ICON_KEY = 'budget-icon';
   const ICON_PRESETS = [['std', 'icons/apple-touch-icon.png?v=2'], ['pink', 'icons/preset-pink.png'], ['white', 'icons/preset-white.png']];
@@ -1927,7 +1927,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   function renderDebtsHome() {
     const { me, i } = debtTotals();
     const sub = data.debts.length
-      ? `Мне должны <b class="num inc">${formatRub(me)}</b> · я должна <b class="num exp">${formatRub(i)}</b>`
+      ? `Мне должны <b class="num inc">${formatMoney(me)}</b> · я должна <b class="num exp">${formatMoney(i)}</b>`
       : 'Записывайте, кто кому сколько должен';
     $('#debtsHome').innerHTML = `<button class="card glass debts-card" data-action="nav" data-screen="debts" style="width:100%;text-align:left;font:inherit;color:inherit">
       <span class="dc-ic">🤝</span>
@@ -1940,10 +1940,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     const pct = Math.min(p / d.amount, 1) * 100;
     const dt = dateOf(d.date);
     const sub = closed
-      ? `Возвращено полностью · ${formatRub(d.amount)}`
-      : `${p ? `Вернули ${formatRub(p)} из ${formatRub(d.amount)}` : `Всего ${formatRub(d.amount)}`} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`;
+      ? `Возвращено полностью · ${formatMoney(d.amount)}`
+      : `${p ? `Вернули ${formatMoney(p)} из ${formatMoney(d.amount)}` : `Всего ${formatMoney(d.amount)}`} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`;
     return `<button class="debt${closed ? ' closed' : ''}" data-action="open-debt" data-id="${esc(d.id)}">
-      <div class="debt-top"><span class="debt-name">${esc(d.person)}${d.hidden ? '<span class="hid-badge">скрыт</span>' : ''}</span><span class="debt-left num ${d.dir === 'me' ? 'inc' : 'exp'}">${closed ? formatRub(d.amount) : 'осталось ' + formatRub(l)}</span></div>
+      <div class="debt-top"><span class="debt-name">${esc(d.person)}${d.hidden ? '<span class="hid-badge">скрыт</span>' : ''}</span><span class="debt-left num ${d.dir === 'me' ? 'inc' : 'exp'}">${closed ? formatMoney(d.amount) : 'осталось ' + formatMoney(l)}</span></div>
       <div class="debt-sub num">${sub}${d.note ? ' · ' + esc(d.note) : ''}</div>
       <div class="bar"><i style="width:${pct}%"></i></div>
     </button>`;
@@ -1955,8 +1955,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     $('#plansPane').hidden = ui.debtsMode !== 'plans';
     if (ui.debtsMode === 'plans') { renderPlans(); return; }
     const { me, i } = debtTotals();
-    $('#dOwedMe').textContent = formatRub(me);
-    $('#dIOwe').textContent = formatRub(i);
+    $('#dOwedMe').textContent = formatMoney(me);
+    $('#dIOwe').textContent = formatMoney(i);
     $('#debtTabs').innerHTML = [['me', 'Мне должны'], ['i', 'Я должна']].map(([k, n]) =>
       `<button class="${ui.debtTab === k ? 'on' : ''}" data-action="debt-tab" data-type="${k}">${n}</button>`).join('');
     const list = data.debts.filter(d => d.dir === ui.debtTab).sort((a, b) => b.date.localeCompare(a.date));
@@ -1982,7 +1982,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         <div class="err" id="ePerson"></div>
       </div>
       <div class="field">
-        <label for="fDebtAmount">Сумма долга, ₽</label>
+        <label for="fDebtAmount">Сумма долга, ₺</label>
         <input class="input amount num" id="fDebtAmount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0" value="${d ? moneyToInput(d.amount) : ''}">
         <div class="err" id="eDebtAmount"></div>
       </div>
@@ -2019,7 +2019,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     if (debtForm.id) {
       const d = data.debts.find(x => x.id === debtForm.id);
       if (!d) { closeSheet(); return; }
-      if (amount < paid(d)) { setErr('fDebtAmount', 'eDebtAmount', `Уже вернули ${formatRub(paid(d))} — сумма не может быть меньше`); return; }
+      if (amount < paid(d)) { setErr('fDebtAmount', 'eDebtAmount', `Уже вернули ${formatMoney(paid(d))} — сумма не может быть меньше`); return; }
       Object.assign(d, { dir: debtForm.dir, person, amount, date, note });
     } else {
       data.debts.push({ id: uid(), dir: debtForm.dir, person, amount, date, note, payments: [] });
@@ -2039,11 +2039,11 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     openSheet(`<div class="tx-form">
       <div class="sheet-head"><h3>${esc(d.person)}</h3>${closeBtn}</div>
       <div class="label" style="font-size:14px;color:var(--text-2)">${d.dir === 'me' ? 'Мне должны' : 'Я должна'} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}${d.note ? ' · ' + esc(d.note) : ''}</div>
-      <div class="debt-big num ${l ? (d.dir === 'me' ? 'inc' : 'exp') : ''}">${l ? 'Осталось ' + formatRub(l) : 'Долг закрыт'}</div>
-      <div class="field-note" style="margin:0 0 10px">Всего ${formatRub(d.amount)} · ${d.dir === 'me' ? 'вернули' : 'я вернула'} ${formatRub(paid(d))}</div>
+      <div class="debt-big num ${l ? (d.dir === 'me' ? 'inc' : 'exp') : ''}">${l ? 'Осталось ' + formatMoney(l) : 'Долг закрыт'}</div>
+      <div class="field-note" style="margin:0 0 10px">Всего ${formatMoney(d.amount)} · ${d.dir === 'me' ? 'вернули' : 'я вернула'} ${formatMoney(paid(d))}</div>
       ${l ? `<div class="row2">
         <div class="field">
-          <label for="fPayAmount">${d.dir === 'me' ? 'Мне вернули' : 'Я вернула'}, ₽</label>
+          <label for="fPayAmount">${d.dir === 'me' ? 'Мне вернули' : 'Я вернула'}, ₺</label>
           <input class="input num" id="fPayAmount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="${moneyToInput(l)}">
         </div>
         <div class="field">
@@ -2053,10 +2053,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       </div>
       <div class="err" id="ePay" style="margin-top:-6px;margin-bottom:8px"></div>
       <button class="btn btn-primary" data-action="save-pay">Записать возврат</button>
-      <button class="btn btn-ghost" data-action="pay-all">Вернули всё (${formatRub(l)})</button>` : ''}
+      <button class="btn btn-ghost" data-action="pay-all">Вернули всё (${formatMoney(l)})</button>` : ''}
       ${pays.length ? `<h2 class="sec" style="margin-left:2px">История возвратов</h2><div>${pays.map(y => {
         const yd = dateOf(y.date);
-        return `<div class="pay-row num"><span>${yd.getDate()} ${MONTHS_GEN[yd.getMonth()]} ${yd.getFullYear()}</span><span><b>${formatRub(y.amount)}</b>
+        return `<div class="pay-row num"><span>${yd.getDate()} ${MONTHS_GEN[yd.getMonth()]} ${yd.getFullYear()}</span><span><b>${formatMoney(y.amount)}</b>
           <button data-action="del-pay" data-id="${esc(y.id)}">удалить</button></span></div>`;
       }).join('')}</div>` : ''}
       <button class="btn btn-ghost" data-action="edit-debt" style="margin-top:12px">Изменить долг</button>
@@ -2069,13 +2069,13 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     if (!d) return;
     const l = left(d);
     if (amount === null || amount <= 0) { setErr('fPayAmount', 'ePay', 'Введите сумму, например 200'); return; }
-    if (amount > l) { setErr('fPayAmount', 'ePay', `Больше остатка: осталось ${formatRub(l)}`); return; }
+    if (amount > l) { setErr('fPayAmount', 'ePay', `Больше остатка: осталось ${formatMoney(l)}`); return; }
     const date = $('#fPayDate') ? $('#fPayDate').value : todayISO();
     if (!isValidDate(date)) { setErr('fPayDate', 'ePay', 'Укажите дату'); return; }
     d.payments.push({ id: uid(), amount, date });
     save();
     const nl = left(d);
-    toast(nl ? `Записано. Осталось ${formatRub(nl)}` : 'Долг закрыт полностью');
+    toast(nl ? `Записано. Осталось ${formatMoney(nl)}` : 'Долг закрыт полностью');
     openDebt(d.id); render();
   }
 
