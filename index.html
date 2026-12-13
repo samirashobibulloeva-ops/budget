@@ -526,6 +526,9 @@ button.card:active { transform: scale(.98); }
 .ico-pick button { padding: 0; border: 0; background: none; border-radius: 18px; width: 64px; height: 64px; box-shadow: 0 0 0 1px var(--field-border); overflow: hidden; }
 .ico-pick button.on { box-shadow: 0 0 0 3px var(--accent); }
 .ico-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pay-row .ph-l { flex: 1; min-width: 0; }
+.pay-row .ph-l small { display: block; color: var(--text-3); font-size: 12.5px; overflow-wrap: anywhere; }
+.pay-row .ph-r { flex: none; white-space: nowrap; }
 .pay-btn.done { background: var(--field); color: var(--income); border: 1px solid var(--field-border); }
 .plan { display: block; width: 100%; padding: 12px 2px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; }
 .plan:first-child { border-top: 0; }
@@ -1584,7 +1587,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '13.12.2026 · 1';
+  const APP_VERSION = '13.12.2026 · 2';
   /* ===== Иконка приложения ===== */
   const ICON_KEY = 'budget-icon';
   const ICON_PRESETS = [['std', 'icons/apple-touch-icon.png?v=2'], ['pink', 'icons/preset-pink.png'], ['white', 'icons/preset-white.png']];
@@ -2084,8 +2087,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       <button class="btn btn-ghost" data-action="debt-add">+ ${addWord}</button>
       ${hist.length ? `<h2 class="sec" style="margin-left:2px">История</h2><div>${hist.map(y => {
         const yd = dateOf(y.date);
-        const what = y.k === 'add' ? `взяли ещё${y.note ? ' · ' + esc(y.note) : ''}` : (d.dir === 'me' ? 'вернули' : 'вернула');
-        return `<div class="pay-row num"><span>${yd.getDate()} ${MONTHS_GEN[yd.getMonth()]} ${yd.getFullYear()}<small style="display:block;color:var(--text-3);font-size:12.5px">${what}</small></span><span><b class="${y.k === 'add' ? 'exp' : ''}">${y.k === 'add' ? '+' : '−'}${formatMoney(y.amount)}</b>
+        const what = y.note ? esc(y.note) : '';
+        return `<div class="pay-row num"><span class="ph-l">${yd.getDate()} ${MONTHS_GEN[yd.getMonth()]} ${yd.getFullYear()}${what ? `<small>${what}</small>` : ''}</span><span class="ph-r"><b class="${y.k === 'add' ? 'exp' : ''}">${y.k === 'add' ? '+' : '−'}${formatMoney(y.amount)}</b>
           <button data-action="${y.k === 'add' ? 'del-add' : 'del-pay'}" data-id="${esc(y.id)}">удалить</button></span></div>`;
       }).join('')}</div>` : ''}
       <button class="btn btn-ghost" data-action="edit-debt" style="margin-top:12px">Изменить долг</button>
