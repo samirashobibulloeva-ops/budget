@@ -1066,7 +1066,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         note: String(x.note || '').trim().slice(0, 200),
         payments: (Array.isArray(x.payments) ? x.payments : [])
           .filter(y => y && validKop(y.amount) && isValidDate(y.date))
-          .map(y => ({ id: String(y.id || uid()), amount: y.amount, date: y.date }))
+          .map(y => ({ id: String(y.id || uid()), amount: y.amount, date: y.date })),
+        adds: (Array.isArray(x.adds) ? x.adds : [])
+          .filter(y => y && validKop(y.amount) && isValidDate(y.date))
+          .map(y => ({ id: String(y.id || uid()), amount: y.amount, date: y.date, note: String(y.note || '').trim().slice(0, 60) }))
       });
     }
     // plans: кредиты и рассрочки — { id, kind: 'credit'|'inst', name, amount, day, start: 'YYYY-MM', count, catId, asExpense, note, hidden, paid: { 'YYYY-MM': { date, txId } } }
@@ -1581,7 +1584,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '07.12.2026 · 7';
+  const APP_VERSION = '13.12.2026 · 1';
   /* ===== Иконка приложения ===== */
   const ICON_KEY = 'budget-icon';
   const ICON_PRESETS = [['std', 'icons/apple-touch-icon.png?v=2'], ['pink', 'icons/preset-pink.png'], ['white', 'icons/preset-white.png']];
@@ -1940,7 +1943,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   // В разделе «Долги и платежи» все суммы в рублях
   const formatRub = kop => formatMoney(kop).replace('₺', '₽');
   const paid = d => d.payments.reduce((a, y) => a + y.amount, 0);
-  const left = d => Math.max(d.amount - paid(d), 0);
+  const total = d => d.amount + (d.adds || []).reduce((a, y) => a + y.amount, 0);
+  const left = d => Math.max(total(d) - paid(d), 0);
   const debtTotals = () => {
     let me = 0, i = 0;
     for (const d of data.debts) if (!d.hidden) d.dir === 'me' ? me += left(d) : i += left(d);
@@ -1959,13 +1963,13 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   }
   function debtRow(d) {
     const p = paid(d), l = left(d), closed = l === 0;
-    const pct = Math.min(p / d.amount, 1) * 100;
+    const pct = Math.min(p / total(d), 1) * 100;
     const dt = dateOf(d.date);
     const sub = closed
-      ? `Возвращено полностью · ${formatMoney(d.amount)}`
-      : `${p ? `Вернули ${formatMoney(p)} из ${formatMoney(d.amount)}` : `Всего ${formatMoney(d.amount)}`} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`;
+      ? `Возвращено полностью · ${formatMoney(total(d))}`
+      : `${p ? `Вернули ${formatMoney(p)} из ${formatMoney(total(d))}` : `Всего ${formatMoney(total(d))}`} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`;
     return `<button class="debt${closed ? ' closed' : ''}" data-action="open-debt" data-id="${esc(d.id)}">
-      <div class="debt-top"><span class="debt-name">${esc(d.person)}${d.hidden ? '<span class="hid-badge">скрыт</span>' : ''}</span><span class="debt-left num ${d.dir === 'me' ? 'inc' : 'exp'}">${closed ? formatMoney(d.amount) : 'осталось ' + formatMoney(l)}</span></div>
+      <div class="debt-top"><span class="debt-name">${esc(d.person)}${d.hidden ? '<span class="hid-badge">скрыт</span>' : ''}</span><span class="debt-left num ${d.dir === 'me' ? 'inc' : 'exp'}">${closed ? formatMoney(total(d)) : 'осталось ' + formatMoney(l)}</span></div>
       <div class="debt-sub num">${sub}${d.note ? ' · ' + esc(d.note) : ''}</div>
       <div class="bar"><i style="width:${pct}%"></i></div>
     </button>`;
@@ -2004,7 +2008,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         <div class="err" id="ePerson"></div>
       </div>
       <div class="field">
-        <label for="fDebtAmount">Сумма долга, ₺</label>
+        <label for="fDebtAmount">${d && d.adds && d.adds.length ? 'Первая сумма долга' : 'Сумма долга'}, ₺</label>
         <input class="input amount num" id="fDebtAmount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0" value="${d ? moneyToInput(d.amount) : ''}">
         <div class="err" id="eDebtAmount"></div>
       </div>
@@ -2041,10 +2045,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     if (debtForm.id) {
       const d = data.debts.find(x => x.id === debtForm.id);
       if (!d) { closeSheet(); return; }
-      if (amount < paid(d)) { setErr('fDebtAmount', 'eDebtAmount', `Уже вернули ${formatMoney(paid(d))} — сумма не может быть меньше`); return; }
+      if (amount + total(d) - d.amount < paid(d)) { setErr('fDebtAmount', 'eDebtAmount', `Уже вернули ${formatMoney(paid(d))} — сумма не может быть меньше`); return; }
       Object.assign(d, { dir: debtForm.dir, person, amount, date, note });
     } else {
-      data.debts.push({ id: uid(), dir: debtForm.dir, person, amount, date, note, payments: [] });
+      data.debts.push({ id: uid(), dir: debtForm.dir, person, amount, date, note, payments: [], adds: [] });
     }
     ui.debtTab = debtForm.dir;
     save(); closeSheet(); render();
@@ -2057,12 +2061,13 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     debtForm = { mode: 'pay', id: d.id };
     const l = left(d);
     const dt = dateOf(d.date);
-    const pays = [...d.payments].sort((a, b) => b.date.localeCompare(a.date));
+    const hist = [...d.payments.map(y => ({ ...y, k: 'pay' })), ...(d.adds || []).map(y => ({ ...y, k: 'add' }))].sort((a, b) => b.date.localeCompare(a.date));
+    const addWord = d.dir === 'me' ? 'Ещё взяли в долг' : 'Ещё взяла в долг';
     openSheet(`<div class="tx-form">
       <div class="sheet-head"><h3>${esc(d.person)}</h3>${closeBtn}</div>
       <div class="label" style="font-size:14px;color:var(--text-2)">${d.dir === 'me' ? 'Мне должны' : 'Я должна'} · с ${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}${d.note ? ' · ' + esc(d.note) : ''}</div>
       <div class="debt-big num ${l ? (d.dir === 'me' ? 'inc' : 'exp') : ''}">${l ? 'Осталось ' + formatMoney(l) : 'Долг закрыт'}</div>
-      <div class="field-note" style="margin:0 0 10px">Всего ${formatMoney(d.amount)} · ${d.dir === 'me' ? 'вернули' : 'я вернула'} ${formatMoney(paid(d))}</div>
+      <div class="field-note" style="margin:0 0 10px">Всего ${formatMoney(total(d))}${(d.adds || []).length ? ` (сначала ${formatMoney(d.amount)}, потом ещё ${formatMoney(total(d) - d.amount)})` : ''} · ${d.dir === 'me' ? 'вернули' : 'я вернула'} ${formatMoney(paid(d))}</div>
       ${l ? `<div class="row2">
         <div class="field">
           <label for="fPayAmount">${d.dir === 'me' ? 'Мне вернули' : 'Я вернула'}, ₺</label>
@@ -2076,15 +2081,48 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       <div class="err" id="ePay" style="margin-top:-6px;margin-bottom:8px"></div>
       <button class="btn btn-primary" data-action="save-pay">Записать возврат</button>
       <button class="btn btn-ghost" data-action="pay-all">Вернули всё (${formatMoney(l)})</button>` : ''}
-      ${pays.length ? `<h2 class="sec" style="margin-left:2px">История возвратов</h2><div>${pays.map(y => {
+      <button class="btn btn-ghost" data-action="debt-add">+ ${addWord}</button>
+      ${hist.length ? `<h2 class="sec" style="margin-left:2px">История</h2><div>${hist.map(y => {
         const yd = dateOf(y.date);
-        return `<div class="pay-row num"><span>${yd.getDate()} ${MONTHS_GEN[yd.getMonth()]} ${yd.getFullYear()}</span><span><b>${formatMoney(y.amount)}</b>
-          <button data-action="del-pay" data-id="${esc(y.id)}">удалить</button></span></div>`;
+        const what = y.k === 'add' ? `взяли ещё${y.note ? ' · ' + esc(y.note) : ''}` : (d.dir === 'me' ? 'вернули' : 'вернула');
+        return `<div class="pay-row num"><span>${yd.getDate()} ${MONTHS_GEN[yd.getMonth()]} ${yd.getFullYear()}<small style="display:block;color:var(--text-3);font-size:12.5px">${what}</small></span><span><b class="${y.k === 'add' ? 'exp' : ''}">${y.k === 'add' ? '+' : '−'}${formatMoney(y.amount)}</b>
+          <button data-action="${y.k === 'add' ? 'del-add' : 'del-pay'}" data-id="${esc(y.id)}">удалить</button></span></div>`;
       }).join('')}</div>` : ''}
       <button class="btn btn-ghost" data-action="edit-debt" style="margin-top:12px">Изменить долг</button>
       <button class="btn btn-ghost" data-action="hide-debt">${d.hidden ? 'Показать долг' : 'Скрыть долг'}</button>
       <p class="field-note" style="text-align:center">${d.hidden ? 'Долг скрыт и не входит в итоги.' : 'Скрытый долг не виден в списке и не входит в итоги, но не удаляется.'}</p>
     </div>`);
+  }
+  function openDebtAdd() {
+    const d = debtForm && data.debts.find(x => x.id === debtForm.id);
+    if (!d) return;
+    debtForm = { mode: 'add', id: d.id };
+    openSheet(`<div class="tx-form">
+      <div class="sheet-head"><h3>${d.dir === 'me' ? 'Ещё взяли в долг' : 'Ещё взяла в долг'}</h3>${closeBtn}</div>
+      <div class="label" style="font-size:14px;color:var(--text-2)">${esc(d.person)} · сейчас ${d.dir === 'me' ? 'должны мне' : 'я должна'} ${formatMoney(left(d))}</div>
+      <div class="field" style="margin-top:10px"><label for="fAddAmount">Сколько, ₺</label>
+        <input class="input amount num" id="fAddAmount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0">
+        <div class="err" id="eAdd"></div></div>
+      <div class="field"><label for="fAddDate">Дата</label>
+        <input class="input" id="fAddDate" type="date" min="2000-01-01" max="2100-12-31" value="${todayISO()}"></div>
+      <div class="field"><label for="fAddNote">Заметка</label>
+        <input class="input" id="fAddNote" type="text" maxlength="60" autocomplete="off" placeholder="необязательно"></div>
+      <button class="btn btn-primary" data-action="save-debt-add">Добавить к долгу</button>
+      <button class="btn btn-ghost" data-action="open-debt-back">Назад</button>
+    </div>`);
+    try { $('#fAddAmount').focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+  }
+  function saveDebtAdd() {
+    const d = debtForm && data.debts.find(x => x.id === debtForm.id);
+    if (!d) return;
+    const amount = parseMoney($('#fAddAmount').value);
+    if (amount === null || amount <= 0 || amount > MAX_KOP) { setErr('fAddAmount', 'eAdd', 'Введите сумму, например 1 000'); return; }
+    const date = isValidDate($('#fAddDate').value) ? $('#fAddDate').value : todayISO();
+    if (!d.adds) d.adds = [];
+    d.adds.push({ id: uid(), amount, date, note: $('#fAddNote').value.trim().slice(0, 60) });
+    save();
+    toast(`Добавлено. Теперь ${d.dir === 'me' ? 'должны' : 'я должна'} ${formatMoney(left(d))}`);
+    openDebt(d.id); render();
   }
   function addPayment(amount) {
     const d = debtForm && data.debts.find(x => x.id === debtForm.id);
@@ -2961,6 +2999,20 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       case 'debt-dir': if (debtForm) { debtForm.dir = el.dataset.type === 'i' ? 'i' : 'me'; renderDebtDir(); } break;
       case 'save-debt': saveDebt(); break;
       case 'save-pay': addPayment(parseMoney($('#fPayAmount').value)); break;
+      case 'debt-add': openDebtAdd(); break;
+      case 'save-debt-add': saveDebtAdd(); break;
+      case 'open-debt-back': if (debtForm) openDebt(debtForm.id); break;
+      case 'del-add': {
+        const d = debtForm && data.debts.find(x => x.id === debtForm.id);
+        if (!d || !d.adds) break;
+        const y = d.adds.find(z => z.id === id);
+        if (!y) break;
+        if (paid(d) > total(d) - y.amount) { toast('Сначала удалите лишние возвраты'); break; }
+        if (!confirm(`Удалить запись «взяли ещё ${formatMoney(y.amount)}»?`)) break;
+        d.adds = d.adds.filter(z => z.id !== id);
+        save(); openDebt(d.id); render();
+        break;
+      }
       case 'pay-all': { const d = debtForm && data.debts.find(x => x.id === debtForm.id); if (d) addPayment(left(d)); break; }
       case 'del-pay': {
         const d = debtForm && data.debts.find(x => x.id === debtForm.id);
@@ -3007,6 +3059,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     else if (planForm && !planForm.view) savePlan();
     else if (debtForm && debtForm.mode === 'edit') saveDebt();
     else if (debtForm && debtForm.mode === 'pay' && $('#fPayAmount')) addPayment(parseMoney($('#fPayAmount').value));
+    else if (debtForm && debtForm.mode === 'add') saveDebtAdd();
   });
 
   $('#sheet').addEventListener('input', e => { if (cardForm && cardForm.view && e.target.closest('#cardCalc')) calcCard(); });
