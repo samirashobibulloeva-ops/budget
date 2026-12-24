@@ -529,6 +529,18 @@ button.card:active { transform: scale(.98); }
 .pay-row .ph-l { flex: 1; min-width: 0; }
 .pay-row .ph-l small { display: block; color: var(--text-3); font-size: 12.5px; overflow-wrap: anywhere; }
 .pay-row .ph-r { flex: none; white-space: nowrap; }
+.cc-big { font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin: 2px 0 2px; }
+.cc-of { font-size: 14px; color: var(--text-2); margin-bottom: 10px; }
+.cc-bar { height: 10px; border-radius: 99px; background: var(--track); overflow: hidden; margin: 4px 0 8px; }
+.cc-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.cc-bar.low i { background: var(--expense); }
+.cc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-head h2 { margin: 0; }
+.cc-head button { border: 0; background: none; color: var(--text-3); font-size: 14px; min-height: 36px; padding: 0 4px; }
+.cc-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.cc-acts .btn { margin: 0; }
+.pay-src { display: flex; gap: 8px; flex-wrap: wrap; }
+.pay-src .chip small { color: var(--text-3); font-size: 12px; margin-left: 2px; }
 .pay-btn.done { background: var(--field); color: var(--income); border: 1px solid var(--field-border); }
 .plan { display: block; width: 100%; padding: 12px 2px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; }
 .plan:first-child { border-top: 0; }
@@ -829,6 +841,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       <h2 class="sec">Итого</h2>
       <div class="card glass" id="plSummary"></div>
     </div>
+    <div id="ccPane" hidden></div>
   </section>
 
   <section class="screen" data-screen="settings" hidden>
@@ -993,7 +1006,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   let storageOk = true;
 
   function defaultData() {
-    return { version: SCHEMA_VERSION, categories: DEFAULT_CATEGORIES.map(c => ({ ...c })), transactions: [], budgets: {}, imports: [], debts: [], plans: [], cards: [], settings: { income: true } };
+    return { version: SCHEMA_VERSION, categories: DEFAULT_CATEGORIES.map(c => ({ ...c })), transactions: [], budgets: {}, imports: [], debts: [], plans: [], cards: [], ccards: [], settings: { income: true } };
   }
 
   // Приводит любые входные данные (из localStorage или импорта) к валидной схеме
@@ -1037,7 +1050,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         categoryId: cat ? cat.id : OTHER[t.type],
         date: t.date,
         note: String(t.note || '').trim().slice(0, 200),
-        createdAt: Number(t.createdAt) || 0
+        createdAt: Number(t.createdAt) || 0,
+        ...(t.type === 'expense' && typeof t.cc === 'string' && t.cc ? { cc: t.cc } : {})
       });
     }
     // budgets: { 'YYYY-MM': { total, cats: { categoryId: куруши } } }
@@ -1113,7 +1127,17 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       });
     }
     const settings = { income: !(raw.settings && raw.settings.income === false) };
-    return { version: SCHEMA_VERSION, categories, transactions, budgets, imports, debts, plans, cards, settings };
+    // ccards: карты с лимитом (₺) — { id, name, limit, since, hidden, pays: [{ id, amount, date, note }] }; траты — операции с полем cc
+    const ccards = [];
+    for (const x of Array.isArray(raw.ccards) ? raw.ccards : []) {
+      if (!x || typeof x.id !== 'string' || !validKop(x.limit)) continue;
+      const name = String(x.name || '').trim().slice(0, 30);
+      if (!name) continue;
+      ccards.push({ id: x.id, name, limit: x.limit, start: validKop(x.start) ? x.start : 0, since: isValidDate(x.since) ? x.since : todayISO(), hidden: x.hidden === true,
+        pays: (Array.isArray(x.pays) ? x.pays : []).filter(y => y && validKop(y.amount) && isValidDate(y.date))
+          .map(y => ({ id: String(y.id || uid()), amount: y.amount, date: y.date, note: String(y.note || '').trim().slice(0, 60) })) });
+    }
+    return { version: SCHEMA_VERSION, categories, transactions, budgets, imports, debts, plans, cards, ccards, settings };
   }
 
   function load() {
@@ -1487,18 +1511,18 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     $('#opsList').innerHTML = head + `<div class="card glass list-card">${groups.map(g => {
       const net = g.items.reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0);
       return `<div class="day-head"><span>${dayLabel(g.date)}</span><span class="num">${formatMoney(net, true)}</span></div>
-        ${g.items.map(txItem).join('')}`;
+        ${g.items.map(t => txItem(t)).join('')}`;
     }).join('')}</div>`;
   }
 
-  function txItem(t) {
+  function txItem(t, withDate) {
     const c = catById(t.categoryId) || { name: '—', icon: '', color: '#a59fb3' };
     const isInc = t.type === 'income';
     return `<button class="item" data-action="edit-tx" data-id="${esc(t.id)}">
       <span class="ic" style="background:${c.color}2e;color:${c.color}">${catIcon(c)}</span>
       <span class="item-main">
         <span class="item-title">${esc(c.name)}</span>
-        ${t.note ? `<span class="item-sub">${esc(t.note)}</span>` : ''}
+        ${withDate ? `<span class="item-sub">${shortDate(t.date)}${t.note ? ' · ' + esc(t.note) : ''}</span>` : t.note || t.cc ? `<span class="item-sub">${t.cc ? '💳 ' : ''}${esc(t.note)}</span>` : ''}
       </span>
       <span class="item-amt num ${isInc ? 'inc' : 'exp'}">${isInc ? '+' : '−'}${formatMoney(t.amount)}</span>
     </button>`;
@@ -1587,7 +1611,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '13.12.2026 · 2';
+  const APP_VERSION = '24.12.2026 · 1';
   /* ===== Иконка приложения ===== */
   const ICON_KEY = 'budget-icon';
   const ICON_PRESETS = [['std', 'icons/apple-touch-icon.png?v=2'], ['pink', 'icons/preset-pink.png'], ['white', 'icons/preset-white.png']];
@@ -1681,6 +1705,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       payForm = null;
       cardForm = null;
       cardOp = null;
+      ccForm = null;
     }, 320);
   }
   const closeBtn = `<button class="icon-btn" data-action="close-sheet" aria-label="Закрыть">
@@ -1701,7 +1726,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
   function openTxSheet(id) {
     const t = id ? data.transactions.find(x => x.id === id) : null;
     if (id && !t) return;
-    txForm = { id: t ? t.id : null, type: t ? t.type : (useIncome() ? lastType : 'expense'), categoryId: t ? t.categoryId : null };
+    txForm = { id: t ? t.id : null, type: t ? t.type : (useIncome() ? lastType : 'expense'), categoryId: t ? t.categoryId : null, cc: t ? (t.cc || null) : (ccPreset || null) };
+    ccPreset = null;
     openSheet(`<div class="tx-form">
       <div class="sheet-head"><h3>${t ? 'Редактировать' : 'Новая операция'}</h3>${closeBtn}</div>
       <div class="seg" id="fType"></div>
@@ -1714,6 +1740,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         <span class="lbl">Категория</span>
         <div class="chips" id="fCats"></div>
         <div class="err" id="eCat"></div>
+      </div>
+      <div class="field" id="fSrcWrap" hidden>
+        <span class="lbl">Чем платила</span>
+        <div class="pay-src" id="fSrc"></div>
       </div>
       <div class="field">
         <label for="fDate">Дата</label>
@@ -1733,7 +1763,16 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     if (!t) { try { $('#fAmount').focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
   }
 
+  function renderTxSrc() {
+    const list = data.ccards.filter(c => !c.hidden || c.id === txForm.cc);
+    const show = txForm.type === 'expense' && list.length > 0;
+    $('#fSrcWrap').hidden = !show;
+    if (!show) return;
+    $('#fSrc').innerHTML = `<button class="chip${!txForm.cc ? ' on' : ''}" data-action="pick-src" data-id="">Обычные деньги</button>`
+      + list.map(c => `<button class="chip${txForm.cc === c.id ? ' on' : ''}" data-action="pick-src" data-id="${esc(c.id)}">💳 ${esc(c.name)} <small class="num">ост. ${formatMoney(ccLeft(c))}</small></button>`).join('');
+  }
   function renderTxType() {
+    renderTxSrc();
     $('#fType').hidden = !useIncome() && txForm.type !== 'income';
     $('#fType').innerHTML = ['expense', 'income'].map(type =>
       `<button class="t-${type}${txForm.type === type ? ' on' : ''}" data-action="tx-type" data-type="${type}">${type === 'expense' ? 'Расход' : 'Доход'}</button>`
@@ -1776,13 +1815,18 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       const t = data.transactions.find(x => x.id === txForm.id);
       if (!t) { closeSheet(); return; }
       Object.assign(t, { type: txForm.type, amount, categoryId: cat.id, date, note });
+      if (txForm.type === 'expense' && txForm.cc) t.cc = txForm.cc; else delete t.cc;
     } else {
-      data.transactions.push({ id: uid(), type: txForm.type, amount, categoryId: cat.id, date, note, createdAt: Date.now() });
+      const nt = { id: uid(), type: txForm.type, amount, categoryId: cat.id, date, note, createdAt: Date.now() };
+      if (txForm.type === 'expense' && txForm.cc) nt.cc = txForm.cc;
+      data.transactions.push(nt);
     }
+    const usedCC = txForm.type === 'expense' && txForm.cc && data.ccards.find(c => c.id === txForm.cc);
     lastType = txForm.type;
     save();
     closeSheet();
-    if (!inPeriod(date)) { ui.anchor = date; toast(`Сохранено: ${periodLabel().toLowerCase()}`); }
+    if (usedCC) toast(`Сохранено. На карте «${usedCC.name}» осталось ${formatMoney(ccLeft(usedCC))}`);
+    else if (!inPeriod(date)) { ui.anchor = date; toast(`Сохранено: ${periodLabel().toLowerCase()}`); }
     else toast('Сохранено');
     render();
   }
@@ -1978,11 +2022,13 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     </button>`;
   }
   function renderDebts() {
-    $('#debtsMode').innerHTML = [['debts', 'Долги'], ['plans', 'Платежи']].map(([k, n]) =>
+    $('#debtsMode').innerHTML = [['debts', 'Долги'], ['plans', 'Платежи'], ['cc', 'Карта']].map(([k, n]) =>
       `<button class="${ui.debtsMode === k ? 'on' : ''}" data-action="debts-mode" data-type="${k}">${n}</button>`).join('');
     $('#debtsPane').hidden = ui.debtsMode !== 'debts';
     $('#plansPane').hidden = ui.debtsMode !== 'plans';
+    $('#ccPane').hidden = ui.debtsMode !== 'cc';
     if (ui.debtsMode === 'plans') { renderPlans(); return; }
+    if (ui.debtsMode === 'cc') { renderCC(); return; }
     const { me, i } = debtTotals();
     $('#dOwedMe').textContent = formatMoney(me);
     $('#dIOwe').textContent = formatMoney(i);
@@ -2140,6 +2186,108 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     const nl = left(d);
     toast(nl ? `Записано. Осталось ${formatMoney(nl)}` : 'Долг закрыт полностью');
     openDebt(d.id); render();
+  }
+
+
+  /* ===== Карта с лимитом ===== */
+  let ccPreset = null;   // карта, выбранная заранее для новой траты
+  let ccForm = null;     // { id, mode: 'edit'|'pay' }
+  const ccSpent = c => (c.start || 0) + data.transactions.reduce((a, t) => a + (t.cc === c.id && t.type === 'expense' ? t.amount : 0), 0);
+  const ccPaid = c => c.pays.reduce((a, y) => a + y.amount, 0);
+  const ccLeft = c => c.limit - ccSpent(c) + ccPaid(c);
+  function renderCC() {
+    const vis = data.ccards.filter(c => !c.hidden), hid = data.ccards.filter(c => c.hidden);
+    $('#ccPane').innerHTML = (vis.length ? vis.map(ccBlock).join('') : `<div class="card glass"><div class="empty">Добавьте карту с лимитом — я буду показывать, сколько на ней осталось.<br>Траты по карте записывайте как обычно, просто выберите в операции «Чем платила» → эту карту.</div></div>`)
+      + `<button class="btn btn-primary" data-action="cc-add">+ Карта с лимитом</button>`
+      + (hid.length ? `<p class="field-note" style="text-align:center">Скрытые: ${hid.map(c => `<a href="#" data-action="cc-edit" data-id="${esc(c.id)}">${esc(c.name)}</a>`).join(', ')}</p>` : '');
+  }
+  function ccBlock(c) {
+    const spent = ccSpent(c), paid = ccPaid(c), l = c.limit - spent + paid;
+    const used = Math.min(Math.max((c.limit - l) / c.limit, 0), 1);
+    const hist = [
+      ...data.transactions.filter(t => t.cc === c.id && t.type === 'expense').map(t => ({ k: 'tx', t, date: t.date, at: t.createdAt })),
+      ...c.pays.map(y => ({ k: 'pay', y, date: y.date, at: 0 }))
+    ].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
+    const shown = hist.slice(0, 40);
+    return `<div class="card glass">
+      <div class="cc-head"><h2>💳 ${esc(c.name)}</h2><button data-action="cc-edit" data-id="${esc(c.id)}">Изменить</button></div>
+      <div class="label" style="margin-top:8px">Осталось на карте</div>
+      <div class="cc-big num ${l < c.limit * 0.15 ? 'exp' : 'inc'}">${formatMoney(l)}</div>
+      <div class="cc-bar${l < c.limit * 0.15 ? ' low' : ''}"><i style="width:${(used * 100).toFixed(1)}%"></i></div>
+      <div class="cc-of num">Лимит ${formatMoney(c.limit)} · потрачено ${formatMoney(spent)}${c.start ? ` (из них ${formatMoney(c.start)} до начала учёта)` : ''}${paid ? ` · погашено ${formatMoney(paid)}` : ''}${l < 0 ? ` · <b class="exp">сверх лимита ${formatMoney(-l)}</b>` : ''}</div>
+      <div class="cc-acts">
+        <button class="btn btn-primary" data-action="cc-spend" data-id="${esc(c.id)}">+ Потратила</button>
+        <button class="btn btn-ghost" data-action="cc-pay" data-id="${esc(c.id)}">Погасила</button>
+      </div>
+      ${shown.length ? `<h2 class="sec" style="margin:16px 2px 4px">История</h2><div class="list-card">${shown.map(h => h.k === 'tx' ? txItem(h.t, true) : `<div class="pay-row num"><span class="ph-l">${shortDate(h.date)}${h.y.note ? `<small>${esc(h.y.note)}</small>` : '<small>погашение</small>'}</span><span class="ph-r"><b class="inc">+${formatMoney(h.y.amount)}</b>
+        <button data-action="cc-del-pay" data-id="${esc(h.y.id)}" data-card="${esc(c.id)}">удалить</button></span></div>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  function openCCForm(id) {
+    const c = id ? data.ccards.find(x => x.id === id) : null;
+    ccForm = { id: c ? c.id : null, mode: 'edit' };
+    openSheet(`<div class="tx-form">
+      <div class="sheet-head"><h3>${c ? 'Карта с лимитом' : 'Новая карта с лимитом'}</h3>${closeBtn}</div>
+      <div class="field"><label for="fCcName">Название</label>
+        <input class="input" id="fCcName" type="text" maxlength="30" autocomplete="off" placeholder="Например, Кредитка" value="${esc(c ? c.name : '')}">
+        <div class="err" id="eCcName"></div></div>
+      <div class="field"><label for="fCcLimit">Лимит, ₺</label>
+        <input class="input amount num" id="fCcLimit" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="5000" value="${c ? moneyToInput(c.limit) : ''}">
+        <div class="err" id="eCcLimit"></div></div>
+      ${`<div class="field"><label for="fCcUsed">Потрачено до начала учёта, ₺</label>
+        <input class="input num" id="fCcUsed" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0, если карта пустая" value="${c && c.start ? moneyToInput(c.start) : ''}">
+        <div class="field-note">Если на карте сейчас уже меньше лимита — впишите, сколько уже потрачено</div></div>`}
+      <button class="btn btn-primary" data-action="cc-save">Сохранить</button>
+      ${c ? `<button class="btn btn-ghost" data-action="cc-hide">${c.hidden ? 'Показать карту' : 'Скрыть карту'}</button>
+      <button class="btn btn-danger" data-action="cc-delete">Удалить карту</button>` : ''}
+    </div>`);
+  }
+  function saveCC() {
+    const f = ccForm;
+    if (!f) return;
+    const name = $('#fCcName').value.trim();
+    if (!name) { setErr('fCcName', 'eCcName', 'Впишите название'); return; }
+    const limit = parseMoney($('#fCcLimit').value);
+    if (limit === null || limit <= 0 || limit > MAX_KOP) { setErr('fCcLimit', 'eCcLimit', 'Впишите лимит, например 5000'); return; }
+    let c = f.id ? data.ccards.find(x => x.id === f.id) : null;
+    if (c) { const used = parseMoney($('#fCcUsed').value); Object.assign(c, { name, limit, start: used && used > 0 && used <= MAX_KOP ? used : 0 }); }
+    else {
+      const used = parseMoney($('#fCcUsed').value);
+      c = { id: uid(), name, limit, start: used && used > 0 && used <= MAX_KOP ? used : 0, since: todayISO(), hidden: false, pays: [] };
+      data.ccards.push(c);
+    }
+    save(); closeSheet(); render();
+    toast(`Сохранено. На карте ${formatMoney(ccLeft(c))}`);
+  }
+  function openCCPay(id) {
+    const c = data.ccards.find(x => x.id === id);
+    if (!c) return;
+    ccForm = { id, mode: 'pay' };
+    const owe = Math.max(c.limit - ccLeft(c), 0);
+    openSheet(`<div class="tx-form">
+      <div class="sheet-head"><h3>Погасила</h3>${closeBtn}</div>
+      <div class="label" style="font-size:14px;color:var(--text-2)">${esc(c.name)} · на карте сейчас ${formatMoney(ccLeft(c))}</div>
+      <div class="field" style="margin-top:10px"><label for="fCcPay">Сколько внесла на карту, ₺</label>
+        <input class="input amount num" id="fCcPay" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="${owe ? moneyToInput(owe) : '0'}">
+        <div class="err" id="eCcPay"></div></div>
+      <div class="field"><label for="fCcPayDate">Дата</label>
+        <input class="input" id="fCcPayDate" type="date" min="2000-01-01" max="2100-12-31" value="${todayISO()}"></div>
+      <div class="field"><label for="fCcPayNote">Заметка</label>
+        <input class="input" id="fCcPayNote" type="text" maxlength="60" autocomplete="off" placeholder="необязательно"></div>
+      <button class="btn btn-primary" data-action="cc-save-pay">Записать</button>
+      ${owe ? `<button class="btn btn-ghost" data-action="cc-pay-all">Погасила всё (${formatMoney(owe)})</button>` : ''}
+    </div>`);
+    try { $('#fCcPay').focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+  }
+  function saveCCPay(all) {
+    const c = ccForm && data.ccards.find(x => x.id === ccForm.id);
+    if (!c) return;
+    const amount = all ? Math.max(c.limit - ccLeft(c), 0) : parseMoney($('#fCcPay').value);
+    if (amount === null || amount <= 0 || amount > MAX_KOP) { setErr('fCcPay', 'eCcPay', 'Впишите сумму, например 1000'); return; }
+    const date = isValidDate($('#fCcPayDate').value) ? $('#fCcPayDate').value : todayISO();
+    c.pays.push({ id: uid(), amount, date, note: $('#fCcPayNote').value.trim().slice(0, 60) });
+    save(); closeSheet(); render();
+    toast(`Записано. На карте ${formatMoney(ccLeft(c))}`);
   }
 
   /* ===== Платежи: кредиты и рассрочки ===== */
@@ -2843,6 +2991,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       debts: data.debts,
       plans: data.plans,
       cards: data.cards,
+      ccards: data.ccards,
       settings: data.settings
     };
     const json = JSON.stringify(payload, null, 2);
@@ -2908,6 +3057,30 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
       case 'close-sheet': closeSheet(); break;
 
       case 'add-tx': openTxSheet(); break;
+      case 'pick-src': if (txForm) { txForm.cc = id || null; renderTxSrc(); } break;
+      case 'cc-add': openCCForm(); break;
+      case 'cc-edit': if (e.preventDefault) e.preventDefault(); openCCForm(id); break;
+      case 'cc-save': saveCC(); break;
+      case 'cc-spend': ccPreset = id; openTxSheet(); break;
+      case 'cc-pay': openCCPay(id); break;
+      case 'cc-save-pay': saveCCPay(false); break;
+      case 'cc-pay-all': saveCCPay(true); break;
+      case 'cc-del-pay': {
+        const c = data.ccards.find(x => x.id === el.dataset.card);
+        if (!c || !confirm('Удалить это погашение?')) break;
+        c.pays = c.pays.filter(y => y.id !== id); save(); render(); break;
+      }
+      case 'cc-hide': {
+        const c = ccForm && data.ccards.find(x => x.id === ccForm.id);
+        if (!c) break;
+        c.hidden = !c.hidden; save(); closeSheet(); render(); toast(c.hidden ? 'Карта скрыта' : 'Карта снова видна'); break;
+      }
+      case 'cc-delete': {
+        const c = ccForm && data.ccards.find(x => x.id === ccForm.id);
+        if (!c || !confirm(`Удалить карту «${c.name}»? Траты останутся в операциях как обычные расходы.`)) break;
+        for (const t of data.transactions) if (t.cc === c.id) delete t.cc;
+        data.ccards = data.ccards.filter(x => x.id !== c.id); save(); closeSheet(); render(); toast('Карта удалена'); break;
+      }
       case 'edit-tx': openTxSheet(id); break;
       case 'tx-type':
         if (!txForm || txForm.type === el.dataset.type) break;
@@ -2945,7 +3118,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         toast(c.hidden ? `«${c.name}» скрыта` : `«${c.name}» снова видна`);
         break;
       }
-      case 'debts-mode': ui.debtsMode = el.dataset.type === 'plans' ? 'plans' : 'debts'; renderDebts(); break;
+      case 'debts-mode': ui.debtsMode = ['plans', 'cc'].includes(el.dataset.type) ? el.dataset.type : 'debts'; renderDebts(); break;
       case 'go-plans': ui.debtsMode = 'plans'; ui.plMonth = todayISO().slice(0, 7); ui.plDay = null; go('debts'); break;
       case 'pl-month': ui.plMonth = shiftMonth(ui.plMonth, Number(el.dataset.d)); ui.plDay = null; renderPlans(); break;
       case 'pl-day': ui.plDay = ui.plDay === el.dataset.date ? null : el.dataset.date; renderPlans(); break;
@@ -3063,6 +3236,8 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     else if (debtForm && debtForm.mode === 'edit') saveDebt();
     else if (debtForm && debtForm.mode === 'pay' && $('#fPayAmount')) addPayment(parseMoney($('#fPayAmount').value));
     else if (debtForm && debtForm.mode === 'add') saveDebtAdd();
+    else if (ccForm && ccForm.mode === 'edit') saveCC();
+    else if (ccForm && ccForm.mode === 'pay') saveCCPay(false);
   });
 
   $('#sheet').addEventListener('input', e => { if (cardForm && cardForm.view && e.target.closest('#cardCalc')) calcCard(); });
