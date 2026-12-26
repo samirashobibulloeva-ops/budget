@@ -1083,7 +1083,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         note: String(x.note || '').trim().slice(0, 200),
         payments: (Array.isArray(x.payments) ? x.payments : [])
           .filter(y => y && validKop(y.amount) && isValidDate(y.date))
-          .map(y => ({ id: String(y.id || uid()), amount: y.amount, date: y.date })),
+          .map(y => ({ id: String(y.id || uid()), amount: y.amount, date: y.date, note: String(y.note || '').trim().slice(0, 60) })),
         adds: (Array.isArray(x.adds) ? x.adds : [])
           .filter(y => y && validKop(y.amount) && isValidDate(y.date))
           .map(y => ({ id: String(y.id || uid()), amount: y.amount, date: y.date, note: String(y.note || '').trim().slice(0, 60) }))
@@ -1611,7 +1611,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     }).join('');
   }
 
-  const APP_VERSION = '24.12.2026 · 1';
+  const APP_VERSION = '26.12.2026 · 1';
   /* ===== Иконка приложения ===== */
   const ICON_KEY = 'budget-icon';
   const ICON_PRESETS = [['std', 'icons/apple-touch-icon.png?v=2'], ['pink', 'icons/preset-pink.png'], ['white', 'icons/preset-white.png']];
@@ -2128,6 +2128,10 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
         </div>
       </div>
       <div class="err" id="ePay" style="margin-top:-6px;margin-bottom:8px"></div>
+      <div class="field">
+        <label for="fPayNote">Комментарий</label>
+        <input class="input" id="fPayNote" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="необязательно">
+      </div>
       <button class="btn btn-primary" data-action="save-pay">Записать возврат</button>
       <button class="btn btn-ghost" data-action="pay-all">Вернули всё (${formatMoney(l)})</button>` : ''}
       <button class="btn btn-ghost" data-action="debt-add">+ ${addWord}</button>
@@ -2181,7 +2185,7 @@ textarea.input.note { display: block; min-height: 44px; padding: 11px 14px; font
     if (amount > l) { setErr('fPayAmount', 'ePay', `Больше остатка: осталось ${formatMoney(l)}`); return; }
     const date = $('#fPayDate') ? $('#fPayDate').value : todayISO();
     if (!isValidDate(date)) { setErr('fPayDate', 'ePay', 'Укажите дату'); return; }
-    d.payments.push({ id: uid(), amount, date });
+    d.payments.push({ id: uid(), amount, date, note: $('#fPayNote') ? $('#fPayNote').value.trim().slice(0, 60) : '' });
     save();
     const nl = left(d);
     toast(nl ? `Записано. Осталось ${formatMoney(nl)}` : 'Долг закрыт полностью');
